@@ -30,6 +30,7 @@ use crate::{
     },
     error::{ApiError, ErrorResponse},
     files::{FileFields, default_file_fields, parse_file_fields, validate_file_fields},
+    forms::Form,
     state::AppState,
 };
 
@@ -52,6 +53,8 @@ struct Settings {
     team_formation_deadline: DateTimeWithTimeZone,
     #[schema(value_type = String, format = DateTime)]
     submission_deadline: DateTimeWithTimeZone,
+    /// The application form. See `Form` for the format.
+    #[schema(value_type = Form)]
     application_schema: Value,
     /// Upload rules keyed by application field. Omitted fields default to PDFs up to 5 MB.
     #[serde(default = "default_file_fields")]
@@ -88,11 +91,15 @@ impl Settings {
                 "Set the application, team formation, and submission deadlines in order.".into(),
             );
         }
-        if !self.application_schema.is_object() {
-            errors.insert(
-                "settings.application_schema".into(),
-                "Send a JSON object.".into(),
-            );
+        if let Err(form_errors) = Form::parse(&self.application_schema) {
+            for (path, message) in form_errors {
+                let key = if path.is_empty() {
+                    "settings.application_schema".into()
+                } else {
+                    format!("settings.application_schema.{path}")
+                };
+                errors.insert(key, message);
+            }
         }
         validate_file_fields(&self.file_fields, &mut errors);
         if !errors.is_empty() {

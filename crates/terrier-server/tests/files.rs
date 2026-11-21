@@ -38,12 +38,13 @@ async fn fixture(app: &TestApp, scope: Scope, sql: String) -> anyhow::Result<()>
     .map_err(|error| anyhow::anyhow!("{error:?}"))
 }
 
-/// Creates an open hackathon with the default file fields.
+/// Creates an open hackathon with the default file fields and a form asking for a resume.
 async fn hackathon(app: &TestApp, slug: &str) -> anyhow::Result<Uuid> {
     let id = Uuid::new_v4();
+    let form = r#"{"fields":[{"id":"resume","label":"Resume","type":"file","required":false}]}"#;
     fixture(app, Scope::Global, format!(
         "INSERT INTO hackathon(id,slug,name,description,is_active,max_team_size,max_participants,location,contact_email,application_schema,data,application_deadline,team_formation_deadline,submission_deadline)
-            VALUES('{id}','{slug}','Fixture','Fixture',true,4,100,'Campus','fixture@example.com','{{}}','{{}}',clock_timestamp()+interval '1 day',clock_timestamp()+interval '2 days',clock_timestamp()+interval '3 days')"
+            VALUES('{id}','{slug}','Fixture','Fixture',true,4,100,'Campus','fixture@example.com','{form}','{{}}',clock_timestamp()+interval '1 day',clock_timestamp()+interval '2 days',clock_timestamp()+interval '3 days')"
     )).await?;
     Ok(id)
 }
