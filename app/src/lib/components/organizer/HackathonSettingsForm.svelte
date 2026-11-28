@@ -2,6 +2,7 @@
   import { untrack } from "svelte";
   import { toLocalInput, fromLocalInput, browserTimeZone } from "$lib/datetime";
   import type { components } from "$lib/api/schema";
+
   type Settings = components["schemas"]["Settings"];
 
   let { mode, initial, onSubmit }: {
@@ -12,6 +13,7 @@
   } = $props();
 
   let slug = $state("");
+
   // Copy the starting values once; the edit page remounts this form via {#key} after saves/reloads.
   let form = $state(untrack(() => ({
     ...initial,
@@ -19,43 +21,56 @@
     team_formation_deadline: toLocalInput(initial.team_formation_deadline),
     submission_deadline: toLocalInput(initial.submission_deadline),
   })));
+
   let errors = $state<Record<string, string>>({});
   let saving = $state(false);
 
-  function validate(): Record<string, string> {
+  function validate() {
     const e: Record<string, string> = {};
+
     for (const f of ["name", "description", "location", "contact_email"] as const) {
       const v = form[f].trim();
+
       if (!v || v.length > 255) e[f] = "Use 1 to 255 characters.";
     }
+
     const email = form.contact_email.trim();
-    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))
+
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/u.test(email))
       e.contact_email = "Enter a valid email address, like organizers@example.com.";
-    if (mode === "create" && !/^[a-z0-9-]+$/.test(slug)) e.slug = "Use lowercase letters, numbers, and hyphens.";
+
+    if (mode === "create" && !/^[a-z0-9-]+$/u.test(slug)) e.slug = "Use lowercase letters, numbers, and hyphens.";
+
     if (!Number.isInteger(form.max_participants) || form.max_participants <= 0)
       e.max_participants = "Use a whole number greater than 0.";
+
     if (!Number.isInteger(form.max_team_size) || form.max_team_size <= 0 || form.max_team_size > form.max_participants)
       e.max_team_size = "Use a whole number that fits within the participant limit.";
     const [a, t, s] = [form.application_deadline, form.team_formation_deadline, form.submission_deadline];
+
     if (!a || !t || !s) e.deadlines = "Set all three deadlines.";
     else if (new Date(a) > new Date(t) || new Date(t) > new Date(s))
       e.deadlines = "Set the application, team formation, and submission deadlines in order.";
+
     return e;
   }
 
   async function submit(event: SubmitEvent) {
     event.preventDefault();
     errors = validate();
+
     if (Object.keys(errors).length > 0) return;
     saving = true;
+
     try {
       const result = await onSubmit({
         ...form,
         application_deadline: fromLocalInput(form.application_deadline),
         team_formation_deadline: fromLocalInput(form.team_formation_deadline),
         submission_deadline: fromLocalInput(form.submission_deadline),
-        application_schema: initial.application_schema, // pass through untouched
+        application_schema: initial.application_schema,
       }, slug);
+
       errors = result ?? {};
     } catch {
       errors = { form: "Couldn't reach the server. Check your connection and try again." };

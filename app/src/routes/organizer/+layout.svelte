@@ -13,14 +13,16 @@
   // Tabs only show on pages for a specific hackathon (/organizer/hackathons/<slug>/...).
   const slug = $derived(page.params.slug);
   const base = $derived(`/organizer/hackathons/${slug}`);
+
   const tabs = $derived([
     { label: "Overview", href: `${base}/`, exact: true },
     { label: "Settings", href: `${base}/settings/`, exact: false },
     { label: "Application form", href: `${base}/form/`, exact: false },
   ]);
 
-  function isActive(href: string, exact: boolean): boolean {
+  function isActive(href: string, exact: boolean) {
     const path = page.url.pathname;
+
     return exact ? path === href : path.startsWith(href);
   }
 </script>

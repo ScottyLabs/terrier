@@ -6,6 +6,8 @@ export const load: PageLoad = async ({ params }) => {
   const { data, response } = await api.GET("/api/hackathons/{slug}", {
     params: { path: { slug: params.slug } },
   });
+
   if (!data) error(response.status, "Hackathon not found");
+
   return { hackathon: data };
 };

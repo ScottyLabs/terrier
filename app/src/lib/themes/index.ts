@@ -33,7 +33,7 @@ export const scottylabsTheme: Theme = {
   },
 };
 
-export function themeStyle(theme: Theme): string {
+export function themeStyle(theme: Theme) {
   return Object.entries(theme.vars)
     .map(([name, value]) => `${name}: ${value}`)
     .join("; ");

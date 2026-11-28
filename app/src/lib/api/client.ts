@@ -9,11 +9,12 @@ export const api = createClient<paths>({
 // then attach it to every request that changes data.
 let csrfToken: string | null = null;
 
-async function getCsrfToken(): Promise<string | null> {
+async function getCsrfToken() {
   if (csrfToken === null) {
     const { data } = await api.GET("/api/auth/status");
     csrfToken = data?.csrf_token ?? null;
   }
+
   return csrfToken;
 }
 
@@ -22,10 +23,13 @@ const csrf: Middleware = {
     if (request.method === "GET" || request.method === "HEAD") {
       return request;
     }
+
     const token = await getCsrfToken();
+
     if (token !== null) {
       request.headers.set("x-csrf-token", token);
     }
+
     return request;
   },
   onResponse({ response }) {
@@ -34,6 +38,7 @@ const csrf: Middleware = {
     if (response.status === 403) {
       csrfToken = null;
     }
+
     return response;
   },
 };
