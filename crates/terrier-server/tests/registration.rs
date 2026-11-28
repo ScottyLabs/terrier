@@ -166,7 +166,7 @@ async fn applicant_saves_a_draft_then_submits_once() -> anyhow::Result<()> {
         &app,
         &hacker,
         &path,
-        json!({"data": {"school": "CMU"}, "submit": true}),
+        json!({"data": {"school": "CMU"}, "submit": true, "version": draft["version"]}),
     )
     .await?;
     assert_eq!(status, StatusCode::OK);
@@ -181,18 +181,23 @@ async fn applicant_saves_a_draft_then_submits_once() -> anyhow::Result<()> {
         &app,
         &hacker,
         &path,
-        json!({"data": {"school": "CMU"}, "submit": true}),
+        json!({"data": {"school": "CMU"}, "submit": true, "version": draft["version"]}),
     )
     .await?;
-    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        status,
+        StatusCode::OK,
+        "a retry with the old version changes nothing"
+    );
     assert_eq!(retried["submitted_at"], submitted["submitted_at"]);
+    assert_eq!(retried["version"], submitted["version"]);
     assert_eq!(scalar(&app, revisions).await?, before);
 
     let (status, autosaved) = put(
         &app,
         &hacker,
         &path,
-        json!({"data": {"school": "Carnegie Mellon"}}),
+        json!({"data": {"school": "Carnegie Mellon"}, "version": submitted["version"]}),
     )
     .await?;
     assert_eq!(status, StatusCode::OK);
@@ -589,7 +594,8 @@ async fn answers_are_checked_against_the_form() -> anyhow::Result<()> {
         &app,
         &hacker,
         &path,
-        json!({"data": {"school": "CMU", "conduct": false}, "submit": true}),
+        json!({"data": {"school": "CMU", "conduct": false}, "submit": true,
+            "version": draft["version"]}),
     )
     .await?;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
@@ -610,7 +616,7 @@ async fn answers_are_checked_against_the_form() -> anyhow::Result<()> {
         &app,
         &hacker,
         &path,
-        json!({"data": answers, "submit": true}),
+        json!({"data": answers, "submit": true, "version": draft["version"]}),
     )
     .await?;
     assert_eq!(status, StatusCode::OK, "{submitted}");
@@ -662,24 +668,148 @@ async fn an_invalid_stored_form_fails_loudly() -> anyhow::Result<()> {
     let app = TestApp::new().await?;
     let hacker = app.login("hacker").await?;
     let id = hackathon(&app, "tartanhacks", "1 day").await?;
-    set_form(
-        &app,
-        id,
-        json!({"fields": [{"id": "school", "type": "essay"}]}),
-    )
-    .await?;
     let path = format!(
         "/api/hackathons/tartanhacks/applications/{}",
         hacker.user_id
     );
+    for form in [
+        json!({"fields": [{"id": "school", "type": "essay"}]}),
+        json!({"fields": [{"id": "portfolio", "label": "Portfolio", "type": "file", "required": false}]}),
+    ] {
+        set_form(&app, id, form.clone()).await?;
+        let (status, error) = put(&app, &hacker, &path, json!({"data": {}})).await?;
+        assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR, "{form}");
+        assert_eq!(error["code"], "internal_error");
+        assert_eq!(
+            scalar(&app, "SELECT count(*) AS value FROM application").await?,
+            0
+        );
+    }
 
-    let (status, error) = put(&app, &hacker, &path, json!({"data": {}})).await?;
-    assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
-    assert_eq!(error["code"], "internal_error");
+    app.close().await
+}
+
+#[tokio::test]
+async fn saves_based_on_an_old_version_are_stale() -> anyhow::Result<()> {
+    let app = TestApp::new().await?;
+    let hacker = app.login("hacker").await?;
+    let other = app.login("other").await?;
+    hackathon(&app, "tartanhacks", "1 day").await?;
+    let path = format!(
+        "/api/hackathons/tartanhacks/applications/{}",
+        hacker.user_id
+    );
+    let (_, opened) = put(&app, &hacker, &path, json!({"data": {"school": "CMU"}})).await?;
+
+    let first_tab = json!({"data": {"school": "Pitt"}, "version": opened["version"]});
+    let (status, saved) = put(&app, &hacker, &path, first_tab).await?;
+    assert_eq!(status, StatusCode::OK);
+    assert_ne!(saved["version"], opened["version"]);
+
+    for second_tab in [
+        json!({"data": {"school": "CMU", "shirt": "m"}, "version": opened["version"]}),
+        json!({"data": {"school": "CMU", "shirt": "m"}}),
+        json!({"data": {"school": "CMU"}, "submit": true, "version": opened["version"]}),
+    ] {
+        let (status, error) = put(&app, &hacker, &path, second_tab.clone()).await?;
+        assert_eq!(status, StatusCode::CONFLICT, "{second_tab}");
+        assert_eq!(error["code"], "stale");
+    }
+    let (_, read) = get(&app, Some(&hacker), &path).await?;
+    assert_eq!(read["draft_data"], json!({"school": "Pitt"}));
+    assert_eq!(read["status"], Value::Null);
+
+    let new_path = format!("/api/hackathons/tartanhacks/applications/{}", other.user_id);
+    let (status, error) = put(&app, &other, &new_path, json!({"data": {}, "version": 1})).await?;
     assert_eq!(
-        scalar(&app, "SELECT count(*) AS value FROM application").await?,
-        0
+        status,
+        StatusCode::CONFLICT,
+        "a new application has no version yet"
+    );
+    assert_eq!(error["code"], "stale");
+    app.close().await
+}
+
+#[tokio::test]
+async fn form_edits_keep_saved_answers() -> anyhow::Result<()> {
+    let app = TestApp::new().await?;
+    let hacker = app.login("hacker").await?;
+    let id = hackathon(&app, "tartanhacks", "1 day").await?;
+    let path = format!(
+        "/api/hackathons/tartanhacks/applications/{}",
+        hacker.user_id
+    );
+    set_form(
+        &app,
+        id,
+        json!({"fields": [
+            {"id": "school", "label": "School", "type": "text", "required": true},
+            {"id": "github", "label": "GitHub", "type": "text", "required": false},
+            {"id": "shirt", "label": "Shirt size", "type": "single_choice", "required": false,
+             "options": [{"id": "s", "label": "Small"}, {"id": "xl", "label": "XL"}]}
+        ]}),
+    )
+    .await?;
+    let answers = json!({"school": "CMU", "github": "ada", "shirt": "xl"});
+    let (status, draft) = put(&app, &hacker, &path, json!({"data": answers})).await?;
+    assert_eq!(status, StatusCode::OK);
+    set_form(
+        &app,
+        id,
+        json!({"fields": [
+            {"id": "school", "label": "School", "type": "text", "required": true},
+            {"id": "shirt", "label": "Shirt size", "type": "single_choice", "required": false,
+             "options": [{"id": "s", "label": "Small"}]}
+        ]}),
+    )
+    .await?;
+
+    let edited = json!({"school": "Pitt", "github": "ada", "shirt": "xl"});
+    let (status, saved) = put(
+        &app,
+        &hacker,
+        &path,
+        json!({"data": edited, "version": draft["version"]}),
+    )
+    .await?;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    assert_eq!(saved["draft_data"], edited);
+
+    let (status, error) = put(
+        &app,
+        &hacker,
+        &path,
+        json!({"data": edited, "submit": true, "version": saved["version"]}),
+    )
+    .await?;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(
+        error_fields(&error),
+        ["data.shirt"].map(str::to_owned).into()
     );
 
+    let (status, error) = put(
+        &app,
+        &hacker,
+        &path,
+        json!({"data": {"school": "Pitt", "github": "ada-l"}, "version": saved["version"]}),
+    )
+    .await?;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(
+        error_fields(&error),
+        ["data.github"].map(str::to_owned).into()
+    );
+
+    let kept = json!({"school": "Pitt", "github": "ada"});
+    let (status, submitted) = put(
+        &app,
+        &hacker,
+        &path,
+        json!({"data": kept, "submit": true, "version": saved["version"]}),
+    )
+    .await?;
+    assert_eq!(status, StatusCode::OK, "{submitted}");
+    assert_eq!(submitted["data"], kept);
     app.close().await
 }

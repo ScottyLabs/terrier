@@ -69,6 +69,20 @@ async fn json_request(
     Ok((status, serde_json::from_slice(&bytes)?))
 }
 
+/// Saves answers the way the application page does, based on the latest version.
+async fn save(
+    app: &TestApp,
+    session: &TestSession,
+    path: &str,
+    mut body: Value,
+) -> anyhow::Result<(StatusCode, Value)> {
+    let (status, current) = json_request(app, session, Method::GET, path, None).await?;
+    if status == StatusCode::OK {
+        body["version"] = current["version"].clone();
+    }
+    json_request(app, session, Method::PUT, path, Some(body)).await
+}
+
 async fn upload(
     app: &TestApp,
     session: &TestSession,
@@ -143,14 +157,7 @@ async fn applicant_uploads_replaces_and_submits_a_resume() -> anyhow::Result<()>
     .await?;
     assert_eq!(status, StatusCode::CONFLICT, "{body}");
 
-    let (status, _) = json_request(
-        &app,
-        &hacker,
-        Method::PUT,
-        &application,
-        Some(json!({"data": {}})),
-    )
-    .await?;
+    let (status, _) = save(&app, &hacker, &application, json!({"data": {}})).await?;
     assert_eq!(status, StatusCode::OK);
 
     for (field, filename, contents, error) in [
@@ -196,12 +203,11 @@ async fn applicant_uploads_replaces_and_submits_a_resume() -> anyhow::Result<()>
     assert_eq!(first["submitted"], false);
     let first_id = first["id"].as_str().unwrap().to_owned();
 
-    let (status, body) = json_request(
+    let (status, body) = save(
         &app,
         &hacker,
-        Method::PUT,
         &application,
-        Some(json!({"data": {"resume": first_id}, "submit": true})),
+        json!({"data": {"resume": first_id}, "submit": true}),
     )
     .await?;
     assert_eq!(status, StatusCode::OK, "{body}");
@@ -220,12 +226,11 @@ async fn applicant_uploads_replaces_and_submits_a_resume() -> anyhow::Result<()>
     .await?;
     assert_eq!(status, StatusCode::CREATED);
     let second_id = second["id"].as_str().unwrap().to_owned();
-    let (status, body) = json_request(
+    let (status, body) = save(
         &app,
         &hacker,
-        Method::PUT,
         &application,
-        Some(json!({"data": {"resume": second_id}})),
+        json!({"data": {"resume": second_id}}),
     )
     .await?;
     assert_eq!(status, StatusCode::OK);
@@ -282,14 +287,7 @@ async fn files_are_visible_to_their_owner_and_submitted_files_to_managers() -> a
         "/api/hackathons/tartanhacks/applications/{}",
         hacker.user_id
     );
-    json_request(
-        &app,
-        &hacker,
-        Method::PUT,
-        &application,
-        Some(json!({"data": {}})),
-    )
-    .await?;
+    save(&app, &hacker, &application, json!({"data": {}})).await?;
     let mut ids = Vec::new();
     for name in ["submitted.pdf", "draft.pdf"] {
         let (status, file) = upload(
@@ -306,12 +304,11 @@ async fn files_are_visible_to_their_owner_and_submitted_files_to_managers() -> a
         ids.push(file["id"].as_str().unwrap().to_owned());
     }
     let (submitted, draft) = (&ids[0], &ids[1]);
-    json_request(
+    save(
         &app,
         &hacker,
-        Method::PUT,
         &application,
-        Some(json!({"data": {"resume": submitted}, "submit": true})),
+        json!({"data": {"resume": submitted}, "submit": true}),
     )
     .await?;
 
@@ -348,12 +345,11 @@ async fn files_are_visible_to_their_owner_and_submitted_files_to_managers() -> a
     .await?;
     assert_eq!(status, StatusCode::FORBIDDEN);
     let other_application = format!("/api/hackathons/tartanhacks/applications/{}", other.user_id);
-    let (status, body) = json_request(
+    let (status, body) = save(
         &app,
         &other,
-        Method::PUT,
         &other_application,
-        Some(json!({"data": {"resume": submitted}})),
+        json!({"data": {"resume": submitted}}),
     )
     .await?;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
@@ -371,7 +367,7 @@ async fn hackathon_file_fields_set_types_and_sizes() -> anyhow::Result<()> {
         &app,
         Scope::HackathonExclusive(id),
         format!(
-            r#"UPDATE hackathon SET file_fields='{{"portfolio":{{"types":["*/*"],"max_bytes":16}}}}' WHERE id='{id}'"#
+            r#"UPDATE hackathon SET file_fields='{{"portfolio":{{"types":["*/*"],"max_bytes":16}}}}', application_schema='{{"fields":[{{"id":"portfolio","label":"Portfolio","type":"file","required":false}}]}}' WHERE id='{id}'"#
         ),
     )
     .await?;
@@ -379,14 +375,7 @@ async fn hackathon_file_fields_set_types_and_sizes() -> anyhow::Result<()> {
         "/api/hackathons/tartanhacks/applications/{}",
         hacker.user_id
     );
-    json_request(
-        &app,
-        &hacker,
-        Method::PUT,
-        &application,
-        Some(json!({"data": {}})),
-    )
-    .await?;
+    save(&app, &hacker, &application, json!({"data": {}})).await?;
 
     let (status, body) = upload(
         &app,
@@ -439,14 +428,7 @@ async fn uploads_respect_deadlines_and_storage_failures() -> anyhow::Result<()> 
         "/api/hackathons/tartanhacks/applications/{}",
         hacker.user_id
     );
-    json_request(
-        &app,
-        &hacker,
-        Method::PUT,
-        &application,
-        Some(json!({"data": {}})),
-    )
-    .await?;
+    save(&app, &hacker, &application, json!({"data": {}})).await?;
 
     app._storage.fail.store(true, Ordering::SeqCst);
     let (status, _) = upload(
@@ -518,14 +500,7 @@ async fn malformed_and_signed_out_requests_are_rejected() -> anyhow::Result<()> 
         "/api/hackathons/tartanhacks/applications/{}",
         hacker.user_id
     );
-    json_request(
-        &app,
-        &hacker,
-        Method::PUT,
-        &application,
-        Some(json!({"data": {}})),
-    )
-    .await?;
+    save(&app, &hacker, &application, json!({"data": {}})).await?;
     let multipart = "multipart/form-data; boundary=b";
     let other_part =
         b"--b\r\nContent-Disposition: form-data; name=\"other\"\r\n\r\nvalue\r\n--b--\r\n";
@@ -590,12 +565,11 @@ async fn malformed_and_signed_out_requests_are_rejected() -> anyhow::Result<()> 
         .await?;
     assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
 
-    let (status, body) = json_request(
+    let (status, body) = save(
         &app,
         &hacker,
-        Method::PUT,
         &application,
-        Some(json!({"data": {"resume": null}})),
+        json!({"data": {"resume": null}}),
     )
     .await?;
     assert_eq!(status, StatusCode::OK, "{body}");
@@ -671,14 +645,7 @@ async fn downloads_stay_in_their_hackathon_and_report_storage_failures() -> anyh
         "/api/hackathons/tartanhacks/applications/{}",
         hacker.user_id
     );
-    json_request(
-        &app,
-        &hacker,
-        Method::PUT,
-        &application,
-        Some(json!({"data": {}})),
-    )
-    .await?;
+    save(&app, &hacker, &application, json!({"data": {}})).await?;
     let (_, file) = upload(
         &app,
         &hacker,
@@ -690,12 +657,11 @@ async fn downloads_stay_in_their_hackathon_and_report_storage_failures() -> anyh
     )
     .await?;
     let id = file["id"].as_str().unwrap();
-    json_request(
+    save(
         &app,
         &hacker,
-        Method::PUT,
         &application,
-        Some(json!({"data": {"resume": id}, "submit": true})),
+        json!({"data": {"resume": id}, "submit": true}),
     )
     .await?;
     let path = format!("{application}/files/{id}");
@@ -729,7 +695,7 @@ async fn uploads_stop_at_the_server_size_cap() -> anyhow::Result<()> {
         &app,
         Scope::HackathonExclusive(id),
         format!(
-            r#"UPDATE hackathon SET file_fields='{{"portfolio":{{"types":["*/*"],"max_bytes":{cap}}}}}' WHERE id='{id}'"#
+            r#"UPDATE hackathon SET file_fields='{{"portfolio":{{"types":["*/*"],"max_bytes":{cap}}}}}', application_schema='{{"fields":[{{"id":"portfolio","label":"Portfolio","type":"file","required":false}}]}}' WHERE id='{id}'"#
         ),
     )
     .await?;
@@ -737,14 +703,7 @@ async fn uploads_stop_at_the_server_size_cap() -> anyhow::Result<()> {
         "/api/hackathons/tartanhacks/applications/{}",
         hacker.user_id
     );
-    json_request(
-        &app,
-        &hacker,
-        Method::PUT,
-        &application,
-        Some(json!({"data": {}})),
-    )
-    .await?;
+    save(&app, &hacker, &application, json!({"data": {}})).await?;
 
     for size in [cap + 1, cap + 256 * 1024] {
         let (status, body) = upload(
@@ -804,14 +763,7 @@ async fn cleanup_removes_only_old_unused_uploads() -> anyhow::Result<()> {
         "/api/hackathons/tartanhacks/applications/{}",
         hacker.user_id
     );
-    let (status, _) = json_request(
-        &app,
-        &hacker,
-        Method::PUT,
-        &application,
-        Some(json!({"data": {}})),
-    )
-    .await?;
+    let (status, _) = save(&app, &hacker, &application, json!({"data": {}})).await?;
     assert_eq!(status, StatusCode::OK);
 
     let mut ids = Vec::new();
@@ -840,8 +792,7 @@ async fn cleanup_removes_only_old_unused_uploads() -> anyhow::Result<()> {
         json!({"data": {"resume": submitted}, "submit": true}),
         json!({"data": {"resume": draft.to_uppercase()}}),
     ] {
-        let (status, body) =
-            json_request(&app, &hacker, Method::PUT, &application, Some(body)).await?;
+        let (status, body) = save(&app, &hacker, &application, body).await?;
         assert_eq!(status, StatusCode::OK, "{body}");
     }
     age_uploads(&app, hackathon_id, &[submitted, draft, old]).await?;

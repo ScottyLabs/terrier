@@ -51,7 +51,7 @@ Types are checked against file contents, so list only types that have a recogniz
 
 Anyone can read an active hackathon at `GET /api/hackathons/{slug}`. Use its `settings` to populate the editor. To save, send `PATCH /api/hackathons/{slug}` with the latest `version`, the full edited `settings` object, and the `x-csrf-token` header.
 
-On 200, keep the returned version for the next edit. On 409, read the error message. For a stale version, reload the settings before applying your edits again. Show field errors from 422 next to the relevant inputs.
+On 200, keep the returned version for the next edit. On 409 with code `stale`, the settings changed since your version: reload them before applying your edits again. For other 409 errors, show the message. Show field errors from 422 next to the relevant inputs.
 
 To deactivate the hackathon, send `{"version": 1, "is_active": false}` with the current version and CSRF token. Public reads return 404 after deactivation.
 
@@ -84,11 +84,16 @@ To deactivate the hackathon, send `{"version": 1, "is_active": false}` with the 
 | `long_text` | Up to 10,000 characters |
 | `email` | An email address |
 | `url` | A link starting with `http://` or `https://` |
-| `number` | A number |
+| `number` | Any number, including decimals |
+| `integer` | A whole number |
 | `single_choice` | One option `id` |
 | `multi_choice` | A list of distinct option `id`s |
 | `checkbox` | `true` or `false`. A required checkbox must be checked |
 | `file` | The attachment ID returned by the upload route |
+
+Each `file` question needs upload rules under the same key in `file_fields`, and a `file_fields` key used by a question must be a `file` question. The default `resume` rules match a file question with the ID `resume`.
+
+You can change the form after people start applying. Applicants keep their answers to removed questions, and an answer that no longer fits an edited question must be fixed before the applicant can submit again.
 
 A form that breaks these rules is rejected with 422. Each error key points at the problem, such as `settings.application_schema.fields[1].id`. An empty object `{}` is a form with no questions.
 

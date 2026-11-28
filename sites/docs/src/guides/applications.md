@@ -8,11 +8,16 @@ Applicants open `/apply/?hackathon=<slug>`, for example `/apply/?hackathon=tarta
 
 - shows the hackathon's form and restores any saved draft
 - saves answers automatically shortly after each change, showing "Saving...", "All changes saved", or "Not saved" with a **Try again** button; answers stay on the page when a save fails
-- submits with **Submit application**, or **Submit changes** once submitted, and shows each problem beside its question
+- uploads a file as soon as it is chosen, after checking it against the question's accepted types and size, and shows the attached file's name as a download link
+- submits with **Submit application**, or **Submit changes** once submitted, and shows each problem beside its question until that answer changes
 - shows the status: not started, draft, submitted, accepted (with the attendance confirmation deadline), waitlisted or not accepted
-- becomes read-only once the application is decided or the deadline passes
+- becomes read-only once the application is decided or the deadline passes, showing the submitted answers that reviewers see
 
-File questions show that upload is not available yet. A form with a required file question cannot be submitted until the upload endpoint exists; drafts still save.
+When the page reloads saved answers, it also reloads the form and deadline, so questions or deadlines that organizers changed meanwhile appear without losing typed answers.
+
+If the application is open in two tabs, each tab keeps the other's saved changes. When both changed the same question, the tab saving later keeps its own answer and says so. Switching back to a tab loads changes saved elsewhere.
+
+If the applicant is signed out while editing, the page keeps their answers in the browser tab and restores them after they sign in again. Answers to questions that organizers later remove are kept but not shown.
 
 ## Save or submit your application
 
@@ -21,24 +26,29 @@ Get your ID and CSRF token from `GET /api/auth/status`, then send your answers a
 ```ts
 const { data, error } = await api.PUT("/api/hackathons/{slug}/applications/{user_id}", {
   params: { path: { slug: "tartanhacks", user_id: userId } },
-  body: { data: answers, submit: false },
+  body: { data: answers, submit: false, version: application?.version },
   headers: { "x-csrf-token": csrfToken },
 });
 ```
 
 - `submit: false` saves `data` as your working copy (`draft_data`). The submitted revision is unchanged.
-- `submit: true` makes `data` the submitted revision and sets `status` to `pending`. Repeating a submission with unchanged answers does not create another revision.
+- `submit: true` makes `data` the submitted revision and sets `status` to `pending`.
+- `version` is the `version` of the application your answers are based on. Omit it for the first save. Every change, including a file upload, increases the version, so send the one from your latest response.
+- Repeating a save that changes nothing succeeds with any version and does not create another revision, so a retry after a lost response is safe.
 
-Answers are checked against the hackathon's [application form](hackathon-setup.md#application-form-format), read from `settings.application_schema` of `GET /api/hackathons/{slug}`. Every key must be a question on the form, and every answer must match its question's type. A draft may leave questions blank; `null`, empty text and empty lists count as blank, while `false` and `0` are answers. Submitting also requires every required question.
+Answers are checked against the hackathon's [application form](hackathon-setup.md#application-form-format), read from `settings.application_schema` of `GET /api/hackathons/{slug}`. Every answer must match its question's type. A draft may leave questions blank; `null`, empty text and empty lists count as blank, while `false` and `0` are answers. Submitting also requires every required question.
+
+Organizers can edit the form after people start applying. Keep answers to removed questions unchanged in `data`; they are saved and submitted with the rest, but a new or changed answer to a question that is not on the form is rejected. A draft may also keep an unchanged answer that no longer fits an edited question, such as a removed option, but submitting requires a valid answer.
 
 The first save also adds you to the hackathon as a hacker. Saves are accepted until the application deadline while `status` is `null` (draft) or `pending`.
 
 | Status / code | Caller action |
 | -- | -- |
-| 400 / `bad_request` | Send a JSON body with only `data` and `submit`. |
+| 400 / `bad_request` | Send a JSON body with only `data`, `submit` and `version`. |
 | 403 / `forbidden` | Use your own user ID and include the CSRF token. Your role in this hackathon may be deactivated. |
 | 404 / `not_found` | The hackathon does not exist or is inactive. |
 | 409 / `conflict` | Show `message`: the deadline passed, or the application was decided or deactivated. These take priority over answer errors. |
+| 409 / `stale` | The application changed since the `version` you sent, for example in another tab. Read it again, reapply your changes, and save with the new version. Nothing is saved. |
 | 422 / `validation_failed` | Show each message beside its question. Keys are `data.<field id>`, such as `data.school`; `fields.data` means the answers were not an object. A file answer must be an ID returned by an upload to that field. Nothing is saved. |
 | 500 / `internal_error` | The hackathon's stored form is invalid. Contact the organizers. |
 

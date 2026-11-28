@@ -1,5 +1,11 @@
 <script lang="ts">
-  import type { Field, Upload } from "./types";
+  import type {
+    Answer,
+    AttachedFile,
+    Field,
+    FileRules,
+    Upload,
+  } from "./types";
 
   let {
     field,
@@ -7,25 +13,59 @@
     error,
     readonly = false,
     upload,
+    files = {},
+    rules,
   }: {
     field: Field;
-    value: unknown;
+    value: Answer | null | undefined;
     error?: string;
     readonly?: boolean;
     upload?: Upload;
+    files?: Record<string, AttachedFile>;
+    rules?: FileRules;
   } = $props();
 
   const id = $derived(`field-${field.id}`);
   const errorId = $derived(`${id}-error`);
+  const hintId = $derived(`${id}-hint`);
+  const offered = $derived(new Set((field.options ?? []).map((option) => option.id)));
+  const anyType = $derived(rules?.types?.includes("*/*") ?? false);
+  const accept = $derived(anyType ? undefined : rules?.types?.join(","));
+  const fileHint = $derived(rules ? describeRules(rules) : null);
   const text = $derived(typeof value === "string" ? value : "");
   const chosen = $derived(Array.isArray(value) ? value : []);
+  const attached = $derived(
+    field.type === "file" && typeof value === "string" && value
+      ? (files[value] ?? null)
+      : null,
+  );
 
   let uploading = $state(false);
   let uploadError = $state<string | null>(null);
 
+  function megabytes(bytes: number): string {
+    return `${Math.round(bytes / 104_857.6) / 10} MB`;
+  }
+
+  function describeRules(fileRules: FileRules): string {
+    const kinds = anyType
+      ? "Any file type"
+      : (fileRules.types ?? [])
+        .map((kind) => kind.split("/").at(-1)?.toUpperCase() ?? kind)
+        .join(", ");
+    return fileRules.max_bytes === undefined
+      ? `${kinds}.`
+      : `${kinds}, up to ${megabytes(fileRules.max_bytes)}.`;
+  }
+
   async function chooseFile(input: HTMLInputElement) {
     const file = input.files?.[0];
     if (!file || !upload) {
+      return;
+    }
+    if (rules?.max_bytes !== undefined && file.size > rules.max_bytes) {
+      uploadError = `Choose a file up to ${megabytes(rules.max_bytes)}.`;
+      input.value = "";
       return;
     }
     uploading = true;
@@ -42,12 +82,22 @@
     }
   }
 
+  /** Choices for removed options are dropped on the next change, since they cannot be submitted. */
   function toggle(option: string, checked: boolean) {
-    value = checked
-      ? [...chosen, option]
-      : chosen.filter((choice) => choice !== option);
+    const kept = chosen.filter((choice) => choice !== option && offered.has(choice));
+    value = checked ? [...kept, option] : kept;
+  }
+
+  function readNumber(input: HTMLInputElement): number | null {
+    return input.value === "" ? null : input.valueAsNumber;
   }
 </script>
+
+{#snippet title()}
+  {field.label}{#if field.required}<span aria-hidden="true"> *</span><span
+      class="visually-hidden"
+    > (required)</span>{/if}
+{/snippet}
 
 <div class="field">
   {#if field.type === "checkbox"}
@@ -61,13 +111,11 @@
         aria-describedby={error ? errorId : undefined}
         onchange={(event) => (value = event.currentTarget.checked)}
       />
-      {field.label}{#if field.required}<span aria-hidden="true"> *</span>{/if}
+      {@render title()}
     </label>
   {:else if field.type === "single_choice" || field.type === "multi_choice"}
     <fieldset aria-describedby={error ? errorId : undefined}>
-      <legend>
-        {field.label}{#if field.required}<span aria-hidden="true"> *</span>{/if}
-      </legend>
+      <legend>{@render title()}</legend>
       {#each field.options ?? [] as option (option.id)}
         <label>
           {#if field.type === "single_choice"}
@@ -77,6 +125,7 @@
               value={option.id}
               checked={value === option.id}
               disabled={readonly}
+              aria-invalid={Boolean(error)}
               onchange={() => (value = option.id)}
             />
           {:else}
@@ -95,9 +144,7 @@
       {/each}
     </fieldset>
   {:else}
-    <label for={id}>
-      {field.label}{#if field.required}<span aria-hidden="true"> *</span>{/if}
-    </label>
+    <label for={id}>{@render title()}</label>
     {#if field.type === "long_text"}
       <textarea
         {id}
@@ -109,35 +156,43 @@
         aria-describedby={error ? errorId : undefined}
         oninput={(event) => (value = event.currentTarget.value)}
       ></textarea>
-    {:else if field.type === "number"}
+    {:else if field.type === "number" || field.type === "integer"}
       <input
         {id}
         type="number"
+        step={field.type === "integer" ? "1" : "any"}
+        inputmode={field.type === "integer" ? "numeric" : "decimal"}
         value={typeof value === "number" ? value : ""}
         readonly={readonly}
         aria-invalid={Boolean(error)}
         aria-describedby={error ? errorId : undefined}
-        oninput={(event) =>
-        (value = event.currentTarget.value === ""
-          ? null
-          : event.currentTarget.valueAsNumber)}
+        oninput={(event) => (value = readNumber(event.currentTarget))}
       />
     {:else if field.type === "file"}
-      {#if typeof value === "string" && value}
+      {#if attached}
+        <p>
+          Attached: <a href={attached.href} download>{attached.filename}</a>
+        </p>
+      {:else if typeof value === "string" && value}
         <p>A file is attached.</p>
       {/if}
       {#if upload}
+        {#if fileHint}<p id={hintId}>{fileHint}</p>{/if}
         <input
           {id}
           type="file"
+          {accept}
           disabled={readonly || uploading}
           aria-invalid={Boolean(error || uploadError)}
-          aria-describedby={error || uploadError ? errorId : undefined}
+          aria-describedby={[
+            fileHint ? hintId : "",
+            error || uploadError ? errorId : "",
+          ].join(" ").trim() || undefined}
           onchange={(event) => chooseFile(event.currentTarget)}
         />
         {#if uploading}<p role="status">Uploading...</p>{/if}
       {:else}
-        <p>File upload is not available yet. You can save your other answers now.</p>
+        <p>File upload is not available here.</p>
       {/if}
     {:else}
       <input
@@ -174,5 +229,13 @@
   }
   label {
     display: block;
+  }
+  .visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 </style>

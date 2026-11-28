@@ -5,6 +5,8 @@ use serde_json::{Map, Value};
 use utoipa::ToSchema;
 use uuid::Uuid;
 
+use crate::files::FileFields;
+
 const SHORT_TEXT_LIMIT: usize = 255;
 const LONG_TEXT_LIMIT: usize = 10_000;
 
@@ -43,7 +45,10 @@ pub enum FieldType {
     Email,
     /// An `http` or `https` link
     Url,
+    /// Any number, including decimals
     Number,
+    /// A whole number
+    Integer,
     /// One option `id`
     SingleChoice,
     /// A list of distinct option `id`s
@@ -52,6 +57,21 @@ pub enum FieldType {
     Checkbox,
     /// An attachment UUID returned by the upload route
     File,
+}
+
+/// One answer. `null`, empty text and empty lists count as unanswered.
+#[derive(Serialize, ToSchema)]
+#[serde(untagged)]
+pub enum Answer {
+    /// Text, email, link, single choice option `id` or file ID
+    Text(String),
+    Number(f64),
+    /// A checkbox
+    Checked(bool),
+    /// Multiple choice option `id`s
+    Choices(Vec<String>),
+    /// An unanswered question
+    Unanswered,
 }
 
 #[derive(Clone, Deserialize, Serialize, ToSchema)]
@@ -137,11 +157,39 @@ impl Form {
         }
     }
 
-    /// Checks answers keyed by field ID. Drafts may leave questions unanswered; submissions must answer every required one. Error keys are field IDs.
-    pub fn check(&self, answers: &Map<String, Value>, submit: bool) -> BTreeMap<String, String> {
+    /// Checks that `file` questions are exactly the questions with upload rules, because uploads are accepted only for `file_fields` keys. Error keys are relative to the form.
+    pub fn check_file_questions(&self, file_fields: &FileFields) -> BTreeMap<String, String> {
         let mut errors = BTreeMap::new();
-        for key in answers.keys() {
-            if !self.fields.iter().any(|field| &field.id == key) {
+        for (index, field) in self.fields.iter().enumerate() {
+            let is_file = field.kind == FieldType::File;
+            if is_file == file_fields.contains_key(&field.id) {
+                continue;
+            }
+            let message = if is_file {
+                "Add upload rules for this question to the file fields."
+            } else {
+                "This ID has upload rules in the file fields. Make it a file question or use another ID."
+            };
+            errors.insert(format!("fields[{index}].type"), message.into());
+        }
+        errors
+    }
+
+    /// Checks answers keyed by field ID against the applicant's `stored` working copy.
+    /// Drafts may leave questions unanswered; submissions must answer every required one.
+    /// Error keys are field IDs.
+    ///
+    /// Organizers can edit the form after people start applying. Answers to removed questions are kept as long as they are unchanged, and drafts may keep unchanged answers that no longer fit an edited question, so a form edit never blocks saving other answers.
+    pub fn check(
+        &self,
+        answers: &Map<String, Value>,
+        stored: &Map<String, Value>,
+        submit: bool,
+    ) -> BTreeMap<String, String> {
+        let mut errors = BTreeMap::new();
+        let unchanged = |key: &str, answer: &Value| stored.get(key) == Some(answer);
+        for (key, answer) in answers {
+            if !self.fields.iter().any(|field| &field.id == key) && !unchanged(key, answer) {
                 errors.insert(key.clone(), "This question is not on the form.".into());
             }
         }
@@ -152,6 +200,7 @@ impl Form {
                     errors.insert(field.id.clone(), "Answer this question.".into());
                 }
                 None => {}
+                Some(answer) if !submit && unchanged(&field.id, answer) => {}
                 Some(answer) => {
                     if let Err(message) = field.check(answer, submit) {
                         errors.insert(field.id.clone(), message.into());
@@ -202,6 +251,10 @@ impl Field {
             FieldType::Number => match answer {
                 Value::Number(_) => Ok(()),
                 _ => Err("Enter a number."),
+            },
+            FieldType::Integer => match answer {
+                Value::Number(number) if number.is_i64() || number.is_u64() => Ok(()),
+                _ => Err("Enter a whole number."),
             },
             FieldType::SingleChoice => match answer.as_str() {
                 Some(choice) if self.has_option(choice) => Ok(()),
@@ -259,7 +312,8 @@ mod tests {
             {"id": "bio", "label": "About you", "type": "long_text", "required": false},
             {"id": "email", "label": "Email", "type": "email", "required": false},
             {"id": "site", "label": "Website", "type": "url", "required": false},
-            {"id": "year", "label": "Year", "type": "number", "required": true},
+            {"id": "year", "label": "Year", "type": "integer", "required": true},
+            {"id": "gpa", "label": "GPA", "type": "number", "required": false},
             {"id": "shirt", "label": "Shirt", "type": "single_choice", "required": false,
              "options": [{"id": "s", "label": "S"}, {"id": "m", "label": "M"}]},
             {"id": "diet", "label": "Diet", "type": "multi_choice", "required": false,
@@ -282,7 +336,7 @@ mod tests {
     fn empty_objects_are_forms_without_fields() {
         let form = Form::parse(&json!({})).unwrap_or_else(|errors| panic!("{errors:?}"));
         assert!(form.fields.is_empty());
-        assert!(form.check(&Map::new(), true).is_empty());
+        assert!(form.check(&Map::new(), &Map::new(), true).is_empty());
     }
 
     #[test]
@@ -336,10 +390,11 @@ mod tests {
     #[test]
     fn drafts_accept_partial_answers_of_the_right_type() {
         let form = form();
-        assert!(form.check(&Map::new(), false).is_empty());
+        assert!(form.check(&Map::new(), &Map::new(), false).is_empty());
         assert!(
             form.check(
                 &answers(json!({"name": "", "year": null, "diet": []})),
+                &Map::new(),
                 false
             )
             .is_empty(),
@@ -347,23 +402,26 @@ mod tests {
         );
         let all = answers(json!({
             "name": "Ada", "bio": "Line one\nLine two", "email": "ada@example.com",
-            "site": "https://example.com/ada", "year": 0, "shirt": "m", "diet": ["vegan", "halal"],
+            "site": "https://example.com/ada", "year": 0, "gpa": 3.5, "shirt": "m", "diet": ["vegan", "halal"],
             "conduct": false, "resume": Uuid::new_v4().to_string()
         }));
-        assert!(form.check(&all, false).is_empty());
+        assert!(form.check(&all, &Map::new(), false).is_empty());
     }
 
     #[test]
     fn submissions_require_required_answers() {
         let form = form();
         assert_eq!(
-            keys(form.check(&Map::new(), true)),
+            keys(form.check(&Map::new(), &Map::new(), true)),
             ["conduct", "name", "year"]
         );
         let complete = answers(json!({"name": "Ada", "year": 0, "conduct": true}));
-        assert!(form.check(&complete, true).is_empty(), "zero is an answer");
+        assert!(
+            form.check(&complete, &Map::new(), true).is_empty(),
+            "zero is an answer"
+        );
         let unchecked = answers(json!({"name": "Ada", "year": 2027, "conduct": false}));
-        assert_eq!(keys(form.check(&unchecked, true)), ["conduct"]);
+        assert_eq!(keys(form.check(&unchecked, &Map::new(), true)), ["conduct"]);
     }
 
     #[test]
@@ -380,6 +438,8 @@ mod tests {
             (json!({"site": "example.com"}), "site"),
             (json!({"site": "ftp://example.com"}), "site"),
             (json!({"year": "2027"}), "year"),
+            (json!({"year": 2027.5}), "year"),
+            (json!({"gpa": "3.5"}), "gpa"),
             (json!({"shirt": "xl"}), "shirt"),
             (json!({"shirt": ["s"]}), "shirt"),
             (json!({"diet": ["vegan", "vegan"]}), "diet"),
@@ -390,10 +450,35 @@ mod tests {
             (json!({"github": "ada"}), "github"),
         ] {
             assert_eq!(
-                keys(form.check(&answers(answer.clone()), false)),
+                keys(form.check(&answers(answer.clone()), &Map::new(), false)),
                 [field],
                 "{answer}"
             );
         }
+    }
+
+    #[test]
+    fn unchanged_answers_to_removed_questions_are_kept() {
+        let form = form();
+        let stored = answers(json!({"github": "ada"}));
+        let kept = answers(json!({"github": "ada", "name": "Ada", "year": 1, "conduct": true}));
+        assert!(form.check(&kept, &stored, false).is_empty());
+        assert!(form.check(&kept, &stored, true).is_empty());
+        let changed = answers(json!({"github": "ada-l"}));
+        assert_eq!(keys(form.check(&changed, &stored, false)), ["github"]);
+    }
+
+    #[test]
+    fn drafts_keep_unchanged_answers_to_edited_questions() {
+        let form = form();
+        let stored = answers(json!({"shirt": "xl"}));
+        assert!(
+            form.check(&stored, &stored, false).is_empty(),
+            "a removed option does not block saving other answers"
+        );
+        let submitted = answers(json!({"shirt": "xl", "name": "Ada", "year": 1, "conduct": true}));
+        assert_eq!(keys(form.check(&submitted, &stored, true)), ["shirt"]);
+        let changed = answers(json!({"shirt": "xxl"}));
+        assert_eq!(keys(form.check(&changed, &stored, false)), ["shirt"]);
     }
 }

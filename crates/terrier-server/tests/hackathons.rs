@@ -105,6 +105,12 @@ async fn admin_can_create_configure_and_deactivate_a_hackathon() -> anyhow::Resu
             )
             .await?;
         assert_eq!(response.status(), expected);
+        if expected == StatusCode::CONFLICT {
+            let error: Value =
+                serde_json::from_slice(&to_bytes(response.into_body(), 4096).await?)?;
+            assert_eq!(error["code"], "stale");
+            continue;
+        }
         if expected == StatusCode::OK {
             let saved: Value =
                 serde_json::from_slice(&to_bytes(response.into_body(), 4096).await?)?;
@@ -182,6 +188,14 @@ async fn setup_rejects_malformed_application_forms() -> anyhow::Result<()> {
             json!({"fields": [{"id": "shirt", "label": "Shirt", "type": "single_choice", "required": true}]}),
             "settings.application_schema.fields[0].options",
         ),
+        (
+            json!({"fields": [{"id": "portfolio", "label": "Portfolio", "type": "file", "required": false}]}),
+            "settings.application_schema.fields[0].type",
+        ),
+        (
+            json!({"fields": [{"id": "resume", "label": "Resume link", "type": "url", "required": false}]}),
+            "settings.application_schema.fields[0].type",
+        ),
     ] {
         let response = app.send(create("malformed", form.clone())?).await?;
         assert_eq!(
@@ -196,7 +210,8 @@ async fn setup_rejects_malformed_application_forms() -> anyhow::Result<()> {
     let form = json!({"fields": [
         {"id": "school", "label": "School", "type": "text", "required": true},
         {"id": "shirt", "label": "Shirt size", "type": "single_choice", "required": false,
-         "options": [{"id": "s", "label": "Small"}]}
+         "options": [{"id": "s", "label": "Small"}]},
+        {"id": "resume", "label": "Resume", "type": "file", "required": false}
     ]});
     let response = app.send(create("valid-form", form.clone())?).await?;
     assert_eq!(response.status(), StatusCode::CREATED);

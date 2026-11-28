@@ -29,7 +29,7 @@ use crate::{
         user_hackathon_role,
     },
     error::{ApiError, ErrorResponse},
-    files::{FileFields, default_file_fields, parse_file_fields, validate_file_fields},
+    files::{FileField, FileFields, default_file_fields, parse_file_fields, validate_file_fields},
     forms::Form,
     state::AppState,
 };
@@ -58,6 +58,7 @@ struct Settings {
     application_schema: Value,
     /// Upload rules keyed by application field. Omitted fields default to PDFs up to 5 MB.
     #[serde(default = "default_file_fields")]
+    #[schema(value_type = BTreeMap<String, FileField>)]
     file_fields: FileFields,
 }
 
@@ -91,14 +92,21 @@ impl Settings {
                 "Set the application, team formation, and submission deadlines in order.".into(),
             );
         }
-        if let Err(form_errors) = Form::parse(&self.application_schema) {
-            for (path, message) in form_errors {
-                let key = if path.is_empty() {
-                    "settings.application_schema".into()
-                } else {
-                    format!("settings.application_schema.{path}")
-                };
-                errors.insert(key, message);
+        match Form::parse(&self.application_schema) {
+            Ok(form) => {
+                for (path, message) in form.check_file_questions(&self.file_fields) {
+                    errors.insert(format!("settings.application_schema.{path}"), message);
+                }
+            }
+            Err(form_errors) => {
+                for (path, message) in form_errors {
+                    let key = if path.is_empty() {
+                        "settings.application_schema".into()
+                    } else {
+                        format!("settings.application_schema.{path}")
+                    };
+                    errors.insert(key, message);
+                }
             }
         }
         validate_file_fields(&self.file_fields, &mut errors);
@@ -296,7 +304,7 @@ async fn update(
             .await?
             .ok_or(ApiError::NotFound)?;
         if current.version != input.version {
-            return Err(ApiError::Conflict(
+            return Err(ApiError::Stale(
                 "The settings changed. Reload before saving.".into(),
             ));
         }

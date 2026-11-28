@@ -132,6 +132,40 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/hackathons/{slug}/applications/{user_id}/files": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Stores a file for the caller's application. Put the returned ID in the field's answer to use it. */
+    post: operations["upload_file"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/hackathons/{slug}/applications/{user_id}/files/{file_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Sends a stored application file to its owner or, once submitted, to application managers. */
+    get: operations["download_file"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/hackathons/{slug}/organizers": {
     parameters: {
       query?: never;
@@ -216,19 +250,32 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
   schemas: {
+    /** @description One answer. `null`, empty text and empty lists count as unanswered. */
+    Answer: string | number | boolean | string[] | null;
     Application: {
       /** @description `pending`, `confirmed`, `declined`, `expired` or `revoked`; `null` until accepted. */
       attendance_status?: string | null;
       confirmation_deadline?: string | null;
-      /** @description The latest submitted revision. Empty until the first submission. */
-      data: Record<string, never>;
+      /** @description The latest submitted revision, keyed by question `id`. Empty until the first submission. */
+      data: {
+        [key: string]: components["schemas"]["Answer"];
+      };
       /** @description The applicant's saved working copy. Returned only to the applicant. */
-      draft_data?: Record<string, never> | null;
+      draft_data?: {
+        [key: string]: components["schemas"]["Answer"];
+      } | null;
+      /** @description Uploaded files. Application managers see only files used by a submitted revision. */
+      files: components["schemas"]["FileInfo"][];
       id: string;
       /** @description `pending`, `accepted`, `rejected` or `waitlisted`; `null` while still a draft. */
       status?: string | null;
       submitted_at?: string | null;
       user_id: string;
+      /**
+       * Format: int32
+       * @description Changes with every update. Send it back with the next save.
+       */
+      version: number;
     };
     ApplicationList: {
       applications: components["schemas"]["Application"][];
@@ -287,10 +334,34 @@ export interface components {
       | "email"
       | "url"
       | "number"
+      | "integer"
       | "single_choice"
       | "multi_choice"
       | "checkbox"
       | "file";
+    /** @description Upload rules for one application file field. */
+    FileField: {
+      /**
+       * Format: int64
+       * @description Largest accepted file size in bytes.
+       */
+      max_bytes?: number;
+      /** @description Accepted MIME types, checked against the file contents. `*\/*` accepts any file. */
+      types?: string[];
+    };
+    /** @description An uploaded application file. */
+    FileInfo: {
+      content_type: string;
+      /** @description The file field this upload belongs to. */
+      field: string;
+      filename: string;
+      id: string;
+      /** Format: int64 */
+      size: number;
+      /** @description Whether a submitted revision uses this file. */
+      submitted: boolean;
+      uploaded_at: string;
+    };
     /** @description A hackathon's application form. Answers are keyed by field `id`. */
     Form: {
       /** @description Questions in display order. Older hackathons store `{}`, which is a form with no fields. */
@@ -316,10 +387,18 @@ export interface components {
     };
     /** @description An applicant's draft save or submission. */
     SaveApplication: {
-      /** @description Answers to the hackathon's application form, as a JSON object. */
-      data: Record<string, never>;
+      /** @description Answers to the hackathon's application form, keyed by question `id`. */
+      data: {
+        [key: string]: components["schemas"]["Answer"];
+      };
       /** @description `true` submits `data` as the next revision; `false` only saves the working copy. */
       submit?: boolean;
+      /**
+       * Format: int32
+       * @description The application `version` these answers are based on. Omit it to create the application.
+       *     A save based on an older version fails with `stale` unless it changes nothing.
+       */
+      version?: number | null;
     };
     Settings: {
       /** Format: date-time */
@@ -328,6 +407,10 @@ export interface components {
       application_schema: components["schemas"]["Form"];
       contact_email: string;
       description: string;
+      /** @description Upload rules keyed by application field. Omitted fields default to PDFs up to 5 MB. */
+      file_fields?: {
+        [key: string]: components["schemas"]["FileField"];
+      };
       location: string;
       /** Format: int32 */
       max_participants: number;
@@ -351,6 +434,11 @@ export interface components {
     /** @description Omitted fields are left unchanged. Email comes from the identity provider. */
     UpdateProfile: {
       display_name?: string | null;
+    };
+    /** @description A multipart form with one `file` part. */
+    Upload: {
+      /** Format: binary */
+      file: string;
     };
     UserProfile: {
       display_name: string;
@@ -891,6 +979,160 @@ export interface operations {
         };
       };
       422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  upload_file: {
+    parameters: {
+      query: {
+        /** @description A key from the hackathon's `file_fields` settings. */
+        field: string;
+      };
+      header?: never;
+      path: {
+        /** @description Hackathon slug */
+        slug: string;
+        /** @description The signed-in user's Terrier UUID */
+        user_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "multipart/form-data": components["schemas"]["Upload"];
+      };
+    };
+    responses: {
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["FileInfo"];
+        };
+      };
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  download_file: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Hackathon slug */
+        slug: string;
+        /** @description Applicant's Terrier user UUID */
+        user_id: string;
+        /** @description File ID returned by the upload */
+        file_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The file contents */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/octet-stream": unknown;
+        };
+      };
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      404: {
         headers: {
           [name: string]: unknown;
         };
