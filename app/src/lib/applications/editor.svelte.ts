@@ -141,7 +141,7 @@ export class ApplicationEditor {
     const body = $state.snapshot(this.answers);
     const unchanged = canonicalAnswers(body) === canonicalAnswers(this.#base);
 
-    if (!asSubmission && this.application && unchanged) {
+    if (!asSubmission && this.application && unchanged && this.saveState !== "failed") {
       this.saveState = "saved";
 
       return true;
@@ -190,7 +190,9 @@ export class ApplicationEditor {
       this.signOut();
     } else if (httpStatus === 409) {
       // Another tab saved first, or the application was decided or closed meanwhile.
-      await this.#refresh();
+      if (!(await this.#refresh())) {
+        this.saveState = "failed";
+      }
 
       if (error.code !== "stale_revision") {
         this.notice = error.message;

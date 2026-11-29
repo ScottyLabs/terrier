@@ -15,6 +15,7 @@
   let signedOut = $state(false);
   let editor = $state<ApplicationEditor | null>(null);
   let submitting = $state(false);
+  let uploadsInFlight = $state(0);
   let signingIn = false;
 
   const application = $derived(editor?.application ?? null);
@@ -128,36 +129,50 @@
       throw new Error("Sign in again to upload files.");
     }
 
-    // Files attach to an existing application.
-    if (!editor.application && !(await editor.persist(false))) {
-      throw new Error(editor.notice ?? "Save your application, then upload the file.");
-    }
+    uploadsInFlight++;
 
-    const result = await uploadFile(editor.slug, editor.session.user.id, field.id, file, editor.session.csrfToken);
-
-    if (result.status === 401) {
-      editor.signOut();
-    }
-
-    if (result.id === null) {
-      if (result.status === 409) {
-        // The deadline may have passed or the application may have been decided.
-        void editor.sync();
+    try {
+      // Files attach to an existing application.
+      if (!editor.application && !(await editor.persist(false))) {
+        throw new Error(editor.notice ?? "Save your application, then upload the file.");
       }
 
-      throw new Error(result.message);
+      const result = await uploadFile(editor.slug, editor.session.user.id, field.id, file, editor.session.csrfToken);
+
+      if (result.status === 401) {
+        editor.signOut();
+      }
+
+      if (result.id === null) {
+        if (result.status === 409) {
+          // The deadline may have passed or the application may have been decided.
+          void editor.sync();
+        }
+
+        throw new Error(result.message);
+      }
+
+      // The upload changes the application version and file list.
+      void editor.sync();
+
+      return result.id;
+    } finally {
+      uploadsInFlight--;
     }
-
-    // The upload changes the application version and file list.
-    void editor.sync();
-
-    return result.id;
   }
 
   async function submit() {
+    if (!editor || editor.signedOut || submitting || uploadsInFlight > 0) {
+      return;
+    }
+
     submitting = true;
-    await editor?.persist(true);
-    submitting = false;
+
+    try {
+      await editor.persist(true);
+    } finally {
+      submitting = false;
+    }
   }
 </script>
 
@@ -266,7 +281,10 @@
         {#if unsubmittedChanges}
           <p>Your changes are saved as a draft. Submit again to update your application.</p>
         {/if}
-        <button type="submit" disabled={submitting || editor.signedOut}>
+        {#if uploadsInFlight > 0}
+          <p role="status">Wait for uploads to finish before submitting.</p>
+        {/if}
+        <button type="submit" disabled={submitting || editor.signedOut || uploadsInFlight > 0}>
           {application?.status === "pending"
           ? "Submit changes"
           : "Submit application"}
