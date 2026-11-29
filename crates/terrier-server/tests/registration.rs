@@ -713,7 +713,7 @@ async fn saves_based_on_an_old_version_are_stale() -> anyhow::Result<()> {
     ] {
         let (status, error) = put(&app, &hacker, &path, second_tab.clone()).await?;
         assert_eq!(status, StatusCode::CONFLICT, "{second_tab}");
-        assert_eq!(error["code"], "stale");
+        assert_eq!(error["code"], "stale_revision");
     }
     let (_, read) = get(&app, Some(&hacker), &path).await?;
     assert_eq!(read["draft_data"], json!({"school": "Pitt"}));
@@ -726,7 +726,7 @@ async fn saves_based_on_an_old_version_are_stale() -> anyhow::Result<()> {
         StatusCode::CONFLICT,
         "a new application has no version yet"
     );
-    assert_eq!(error["code"], "stale");
+    assert_eq!(error["code"], "stale_revision");
     app.close().await
 }
 

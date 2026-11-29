@@ -14,11 +14,11 @@ export async function loadSession() {
     throw new Error(error.message);
   }
 
-  if (!data.user || data.csrf_token === null || data.csrf_token === undefined) {
+  if (!data.user || data.csrf_token === undefined || data.csrf_token === null) {
     return null;
   }
 
-  return { user: data.user, csrfToken: data.csrf_token };
+  return { user: data.user, csrfToken: data.csrf_token } satisfies Session;
 }
 
 /** Sign-in link that returns to the current page afterwards. */

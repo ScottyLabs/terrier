@@ -108,7 +108,7 @@ async fn admin_can_create_configure_and_deactivate_a_hackathon() -> anyhow::Resu
         if expected == StatusCode::CONFLICT {
             let error: Value =
                 serde_json::from_slice(&to_bytes(response.into_body(), 4096).await?)?;
-            assert_eq!(error["code"], "stale");
+            assert_eq!(error["code"], "stale_revision");
             continue;
         }
         if expected == StatusCode::OK {

@@ -67,7 +67,7 @@ impl IntoResponse for ApiError {
                 "The requested resource was not found.".into(),
             ),
             Self::Conflict(message) => (StatusCode::CONFLICT, "conflict", message),
-            Self::Stale(message) => (StatusCode::CONFLICT, "stale", message),
+            Self::Stale(message) => (StatusCode::CONFLICT, "stale_revision", message),
             Self::Validation(errors) => {
                 fields = errors;
                 (

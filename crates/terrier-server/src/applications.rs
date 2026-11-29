@@ -116,7 +116,7 @@ struct SaveApplication {
     #[serde(default)]
     submit: bool,
     /// The application `version` these answers are based on. Omit it to create the application.
-    /// A save based on an older version fails with `stale` unless it changes nothing.
+    /// A save based on an older version fails with `stale_revision` unless it changes nothing.
     #[serde(default)]
     version: Option<i32>,
 }

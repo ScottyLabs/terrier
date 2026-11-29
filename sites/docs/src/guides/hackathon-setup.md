@@ -51,7 +51,7 @@ Types are checked against file contents, so list only types that have a recogniz
 
 Anyone can read an active hackathon at `GET /api/hackathons/{slug}`. Use its `settings` to populate the editor. To save, send `PATCH /api/hackathons/{slug}` with the latest `version`, the full edited `settings` object, and the `x-csrf-token` header.
 
-On 200, keep the returned version for the next edit. On 409 with code `stale`, the settings changed since your version: reload them before applying your edits again. For other 409 errors, show the message. Show field errors from 422 next to the relevant inputs.
+On 200, keep the returned version for the next edit. On 409 with code `stale_revision`, the settings changed since your version: reload them before applying your edits again. For other 409 errors, show the message. Show field errors from 422 next to the relevant inputs.
 
 To deactivate the hackathon, send `{"version": 1, "is_active": false}` with the current version and CSRF token. Public reads return 404 after deactivation.
 

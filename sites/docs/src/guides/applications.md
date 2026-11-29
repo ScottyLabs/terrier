@@ -17,7 +17,7 @@ When the page reloads saved answers, it also reloads the form and deadline, so q
 
 If the application is open in two tabs, each tab keeps the other's saved changes. When both changed the same question, the tab saving later keeps its own answer and says so. Switching back to a tab loads changes saved elsewhere.
 
-If the applicant is signed out while editing, the page keeps their answers in the browser tab and restores them after they sign in again. Answers to questions that organizers later remove are kept but not shown.
+If the applicant is signed out while editing, the page keeps their answers in the browser tab and restores them after they sign in again. Answers to questions that organizers later remove are kept but not shown. If the applicant changes an answer to a question that was removed after the page loaded, the page loads the updated form, keeps the saved answer, and says that the question was removed.
 
 ## Save or submit your application
 
@@ -48,7 +48,7 @@ The first save also adds you to the hackathon as a hacker. Saves are accepted un
 | 403 / `forbidden` | Use your own user ID and include the CSRF token. Your role in this hackathon may be deactivated. |
 | 404 / `not_found` | The hackathon does not exist or is inactive. |
 | 409 / `conflict` | Show `message`: the deadline passed, or the application was decided or deactivated. These take priority over answer errors. |
-| 409 / `stale` | The application changed since the `version` you sent, for example in another tab. Read it again, reapply your changes, and save with the new version. Nothing is saved. |
+| 409 / `stale_revision` | The application changed since the `version` you sent, for example in another tab. Read it again, reapply your changes, and save with the new version. Nothing is saved. |
 | 422 / `validation_failed` | Show each message beside its question. Keys are `data.<field id>`, such as `data.school`; `fields.data` means the answers were not an object. A file answer must be an ID returned by an upload to that field. Nothing is saved. |
 | 500 / `internal_error` | The hackathon's stored form is invalid. Contact the organizers. |
 

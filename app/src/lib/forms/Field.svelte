@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { answerNumber, answerText } from "./answers";
   import type {
     Answer,
     AttachedFile,
@@ -32,20 +33,18 @@
   const anyType = $derived(rules?.types?.includes("*/*") ?? false);
   const accept = $derived(anyType ? undefined : rules?.types?.join(","));
   const fileHint = $derived(rules ? describeRules(rules) : null);
-  const text = $derived(value?.constructor === String ? String(value) : "");
+  const text = $derived(answerText(value));
   const chosen = $derived(Array.isArray(value) ? value : []);
-
-  const attached = $derived(
-    field.type === "file" && text
-      ? (files[text] ?? null)
-      : null,
-  );
+  const attached = $derived(field.type === "file" && text ? (files[text] ?? null) : null);
 
   let uploading = $state(false);
   let uploadError = $state<string | null>(null);
 
-  function megabytes(bytes: number) {
-    return `${Math.round(bytes / 104_857.6) / 10} MB`;
+  /** Sizes are rounded down, so a file of the size shown is always accepted. */
+  function fileSize(bytes: number) {
+    return bytes < 1_048_576
+      ? `${Math.floor(bytes / 1024)} KB`
+      : `${Math.floor(bytes / 104_857.6) / 10} MB`;
   }
 
   function describeRules(fileRules: FileRules) {
@@ -57,7 +56,7 @@
 
     return fileRules.max_bytes === undefined
       ? `${kinds}.`
-      : `${kinds}, up to ${megabytes(fileRules.max_bytes)}.`;
+      : `${kinds}, up to ${fileSize(fileRules.max_bytes)}.`;
   }
 
   async function chooseFile(input: HTMLInputElement) {
@@ -68,7 +67,7 @@
     }
 
     if (rules?.max_bytes !== undefined && file.size > rules.max_bytes) {
-      uploadError = `Choose a file up to ${megabytes(rules.max_bytes)}.`;
+      uploadError = `Choose a file up to ${fileSize(rules.max_bytes)}.`;
       input.value = "";
 
       return;
@@ -101,9 +100,9 @@
 </script>
 
 {#snippet title()}
-  {field.label}{#if field.required}<span aria-hidden="true"> *</span><span
-      class="visually-hidden"
-    > (required)</span>{/if}
+  {field.label}{#if field.required}<span aria-hidden="true">{" *"}</span><span
+      class="visually-hidden">{" (required)"}</span
+    >{/if}
 {/snippet}
 
 <div class="field">
@@ -121,7 +120,12 @@
       {@render title()}
     </label>
   {:else if field.type === "single_choice" || field.type === "multi_choice"}
-    <fieldset aria-describedby={error ? errorId : undefined}>
+    <!-- Radio buttons cannot be marked invalid one by one, so their group is. -->
+    <fieldset
+      role={field.type === "single_choice" ? "radiogroup" : undefined}
+      aria-invalid={field.type === "single_choice" ? Boolean(error) : undefined}
+      aria-describedby={error ? errorId : undefined}
+    >
       <legend>{@render title()}</legend>
       {#each field.options ?? [] as option (option.id)}
         <label>
@@ -132,7 +136,6 @@
               value={option.id}
               checked={value === option.id}
               disabled={readonly}
-              aria-invalid={Boolean(error)}
               onchange={() => (value = option.id)}
             />
           {:else}
@@ -169,7 +172,7 @@
         type="number"
         step={field.type === "integer" ? "1" : "any"}
         inputmode={field.type === "integer" ? "numeric" : "decimal"}
-        value={typeof value === "number" ? value : ""}
+        value={answerNumber(value)}
         readonly={readonly}
         aria-invalid={Boolean(error)}
         aria-describedby={error ? errorId : undefined}
@@ -180,7 +183,7 @@
         <p>
           Attached: <a href={attached.href} download>{attached.filename}</a>
         </p>
-      {:else if typeof value === "string" && value}
+      {:else if text}
         <p>A file is attached.</p>
       {/if}
       {#if upload}

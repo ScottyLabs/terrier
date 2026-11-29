@@ -23,7 +23,7 @@ A handler that can fail returns a `Result`, such as `Result<Json<Profile>, ApiEr
 | `Forbidden` | 403 / `forbidden` | Caller lacks permission; also CSRF rejection |
 | `NotFound` | 404 / `not_found` | Resource absent within the requested scope |
 | `Conflict(message)` | 409 / `conflict` | Duplicate, capacity, or workflow conflict |
-| `Stale(message)` | 409 / `stale` | The request was based on an outdated `version`; reload and reapply the change |
+| `Stale(message)` | 409 / `stale_revision` | The request was based on an outdated `version`; reload and reapply the change |
 | `Validation(fields)` | 422 / `validation_failed` | Valid input shape with invalid field values |
 | `Internal(error)` | 500 / `internal_error` | Unexpected database, provider, or storage failure |
 
