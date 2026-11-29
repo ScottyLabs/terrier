@@ -104,6 +104,8 @@ async fn create_test_hackathon(app: &TestApp) -> anyhow::Result<Uuid> {
                 version: Set(1),
                 file_fields: Set(serde_json::json!({})),
                 bug_report_url: Set(None),
+                confirmation_deadline: Set(None),
+                confirmation_window_days: Set(None),
             }
             .insert(db)
             .await?;

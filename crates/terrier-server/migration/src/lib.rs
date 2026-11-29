@@ -9,6 +9,7 @@ mod m20261121_120000_application_files;
 mod m20261130_235900_application_withdrawal;
 mod m20261201_053320_identity_attributes;
 mod m20261201_213000_bug_report_url;
+mod m20261202_120000_confirmation_deadlines;
 
 pub struct Migrator;
 
@@ -24,6 +25,7 @@ impl MigratorTrait for Migrator {
             Box::new(m20261130_235900_application_withdrawal::Migration),
             Box::new(m20261201_053320_identity_attributes::Migration),
             Box::new(m20261201_213000_bug_report_url::Migration),
+            Box::new(m20261202_120000_confirmation_deadlines::Migration),
         ]
     }
 }

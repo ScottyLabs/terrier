@@ -40,6 +40,8 @@ pub struct Model {
     #[sea_orm(column_type = "JsonBinary")]
     pub file_fields: Json,
     pub bug_report_url: Option<String>,
+    pub confirmation_deadline: Option<DateTimeWithTimeZone>,
+    pub confirmation_window_days: Option<i32>,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
