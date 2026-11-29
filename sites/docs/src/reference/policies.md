@@ -73,6 +73,32 @@ The handler further limits managers to files used by a submitted revision and re
 | Admin access | `application_management` and `hackathon_admin` capabilities give `Manager` access |
 | Tests | `tests/registration.rs`: manager and organizer views, filters, cross-hackathon access |
 
+## DecideApplication
+
+| Property | Value |
+| -- | -- |
+| Source | `crates/terrier-server/src/auth/policy.rs` |
+| Used by | `PATCH /api/hackathons/{slug}/applications/{user_id}/status` in `src/applications.rs` |
+| Inputs | `CurrentUser` and the `slug` and `user_id` path parameters |
+| Permission | `Manager` access in the hackathon, deciding someone else's application |
+| Output | `Decider`: the hackathon, applicant and deciding user IDs |
+| Rejections | 400 for an invalid user ID; 404 for an unknown or inactive hackathon; 403 for other users or your own application; 401 if no current user is present |
+| Admin access | `application_management` and `hackathon_admin` capabilities give `Manager` access |
+| Tests | `tests/registration.rs`: decisions, reversals, deadlines and rejected callers |
+
+## ExportApplications
+
+| Property | Value |
+| -- | -- |
+| Source | `crates/terrier-server/src/auth/policy.rs` |
+| Used by | `POST /api/hackathons/{slug}/applications/export` in `src/exports.rs` |
+| Inputs | `CurrentUser` and the hackathon `slug` path parameter |
+| Permission | `Manager` access in the hackathon |
+| Output | The hackathon |
+| Rejections | 404 for an unknown or inactive hackathon; 403 without `Manager` access; 401 if no current user is present |
+| Admin access | `application_management` and `hackathon_admin` capabilities give `Manager` access |
+| Tests | `tests/registration.rs`: CSV contents, audit record and rejected callers |
+
 ## BrowseDirectory
 
 | Property | Value |

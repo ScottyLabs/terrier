@@ -104,6 +104,43 @@ const { data } = await api.GET("/api/hackathons/{slug}/applications", {
 
 The optional `status` filter narrows the list. Results are ordered by submission time. Users without organizer access in that hackathon get 403.
 
+## Decide an application
+
+Application managers and admins accept, waitlist or reject a submitted application with `PATCH /api/hackathons/{slug}/applications/{user_id}/status`:
+
+```ts
+const { data, error, response } = await api.PATCH("/api/hackathons/{slug}/applications/{user_id}/status", {
+  params: { path: { slug: "tartanhacks", user_id: applicantId } },
+  body: { status: "accepted", version: application.version },
+});
+```
+
+- `status` is `accepted`, `waitlisted` or `rejected`. Applications can't be returned to `pending`.
+- `version` is the application version you decided from. If the application changed since, the request fails with 409 `stale_revision`; reload it and decide again.
+- `reason` is required to change an accepted or rejected application, and is stored with the decision and in the audit log.
+- Accepting sets `attendance_status` to `pending` and `confirmation_deadline` from the hackathon's [confirmation deadline setting](hackathon-setup.md#confirmation-deadline). Waitlisting or rejecting clears both.
+- An applicant who confirmed attendance can't have their decision changed (409).
+- Sending the current status again returns the application unchanged.
+
+| Response | Meaning |
+| -- | -- |
+| 200 | The updated application |
+| 403 | You aren't an application manager or admin here, or you're deciding your own application |
+| 404 | No submitted application for that user |
+| 409 `stale_revision` | Reload and decide again |
+| 409 `conflict` | Show `message`: attendance is confirmed or the fixed confirmation deadline has passed |
+| 422 | `fields.status` or `fields.reason` explains what to fix |
+
+## Export applications
+
+`POST /api/hackathons/{slug}/applications/export` downloads submitted applications as CSV. Only application managers and admins may export, and each export is recorded in the audit log with the columns chosen.
+
+```json
+{"fields": ["school", "shirt"], "status": "accepted"}
+```
+
+The CSV always starts with name, email and status. `fields` adds answers to questions on the current form, in the order given; file questions can't be exported. `status` optionally limits the rows. Choice answers show option labels, and checkboxes show Yes or No. Cells that a spreadsheet would treat as a formula start with `'`. Unknown or file questions and unknown statuses return 422.
+
 ## Browse the participant directory
 
 `GET /api/hackathons/{slug}/users` lists hackers who opted into the directory. Each entry has `user_id`, `display_name` and `profile`. `profile` holds only the fields named in the hackathon's `directory_fields`. Confirmed attendees and organizers of the hackathon may read it; others get 403.

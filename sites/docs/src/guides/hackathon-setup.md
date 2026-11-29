@@ -49,6 +49,15 @@ Types are checked against file contents, so list only types that have a recogniz
 
 The organizer screens require organizer access for the selected hackathon, including the standalone form preview. The new-hackathon screen requires an instance admin account. Signed-in users without the required access see the shared [Access denied page](frontend.md#route-errors).
 
+### Confirmation deadline
+
+Accepted applicants confirm their attendance by a deadline. Set at most one of these, or neither for no deadline:
+
+- `confirmation_deadline`: a fixed date for everyone, no earlier than `application_deadline`.
+- `confirmation_window_days`: each applicant gets this many days after acceptance, from 1 to 365.
+
+Accepting an applicant copies the fixed date, or acceptance time plus the window, into that application's `confirmation_deadline`. Changing the setting later does not move deadlines already given. Accepting fails with 409 once a fixed date has passed.
+
 ## Read or change settings
 
 Anyone can read an active hackathon at `GET /api/hackathons/{slug}`. Use its `settings` to populate the editor. To save, send `PATCH /api/hackathons/{slug}` with the latest `version`, the full edited `settings` object, and the `x-csrf-token` header.
@@ -143,8 +152,10 @@ See [API errors](../reference/api-errors.md) and [Frontend development](frontend
 | Page | Purpose |
 | -- | -- |
 | `/organizer/hackathons/new` | Create a hackathon. Only global admins can create. |
-| `/organizer/hackathons/[slug]/settings` | Edit name, description, location, contact email, bug report form URL, limits, and deadlines. |
+| `/organizer/hackathons/[slug]/settings` | Edit name, description, location, contact email, bug report form URL, limits, deadlines, and the attendance confirmation deadline. |
 | `/organizer/hackathons/[slug]/form` | Build the application form, with a live preview of what applicants see. |
+| `/organizer/hackathons/[slug]/applications` | List submitted applications, filter by status, and export a CSV. |
+| `/organizer/hackathons/[slug]/applications/[user_id]` | Read one application's answers and files, and accept, waitlist or reject it. |
 
 The new and settings pages share `HackathonSettingsForm`, which checks the same rules as the server before sending: text fields use 1 to 255 characters, the team size fits within the participant limit, and deadlines are in order. Deadlines are entered and shown in the browser's time zone, which the form displays.
 
