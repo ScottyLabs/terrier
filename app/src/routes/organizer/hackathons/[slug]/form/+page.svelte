@@ -7,6 +7,7 @@
   import { normalizeFileFields, validateForm } from "$lib/components/organizer/form-editor";
   import { openPreviewChannel, previewWindowName } from "$lib/components/organizer/preview-channel";
   import FormRenderer from "$lib/forms/FormRenderer.svelte";
+  import { formFields } from "$lib/forms/form";
   import type { Answers } from "$lib/forms/types";
   import type { PageProps } from "./$types";
 
@@ -54,12 +55,20 @@
     serverErrors = [];
   }
 
-  // Server error keys look like `settings.application_schema.fields[2].type`.
+  // Server error keys look like `settings.application_schema.sections[0].rows[1][2].type`.
   function describeErrors(fields: Record<string, string> | undefined) {
     return Object.entries(fields ?? {}).map(([key, message]) => {
-      const question = /application_schema\.fields\[(\d+)\]/u.exec(key);
+      const place = /application_schema\.sections\[(\d+)\](?:\.rows\[(\d+)\](?:\[(\d+)\])?)?/u.exec(key);
 
-      return question ? `Question ${Number(question[1]) + 1}: ${message}` : message;
+      if (!place) return message;
+
+      const [, section, row, question] = place;
+      const parts = [`Section ${Number(section) + 1}`];
+
+      if (row !== undefined) parts.push(`row ${Number(row) + 1}`);
+      if (question !== undefined) parts.push(`question ${Number(question) + 1}`);
+
+      return `${parts.join(", ")}: ${message}`;
     });
   }
 
@@ -185,7 +194,7 @@
     </div>
     <p class="preview-note">What applicants see. Updates as you edit. Open the full preview to fill it in as an applicant would.</p>
     <div class="preview-card">
-      {#if !draft.form.fields?.length}
+      {#if formFields(draft.form).length === 0}
         <p class="preview-note">No questions yet. Add one in the editor to see it here.</p>
       {:else}
         <!-- The applicant page's renderer. Without `upload`, file questions show as unavailable. -->

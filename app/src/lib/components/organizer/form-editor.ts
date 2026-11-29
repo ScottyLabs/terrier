@@ -1,6 +1,7 @@
-import type { Field, Form, FileRules } from "$lib/forms/types";
+import { formFields } from "$lib/forms/form";
+import type { Field, FileRules, Form, Section } from "$lib/forms/types";
 
-export type { Field, Form };
+export type { Field, Form, Section };
 
 export type FieldType = Field["type"];
 
@@ -32,7 +33,7 @@ export function normalizeFileFields(form: Form, fileFields: Record<string, FileR
     ]),
   );
 
-  for (const field of form.fields ?? []) {
+  for (const field of formFields(form)) {
     if (field.type === "file" && !Object.hasOwn(normalized, field.id)) {
       normalized[field.id] = {
         types: ["application/pdf"],
@@ -48,8 +49,11 @@ export function isValidFileSize(bytes: number) {
   return Number.isInteger(bytes) && bytes > 0 && bytes <= MAX_FILE_SIZE;
 }
 
+/** A problem with a section (`sectionIndex`), one of its rows (`rowIndex`), or a question (`fieldId`). */
 export type ValidationError = {
-  fieldIndex: number;
+  sectionIndex?: number;
+  rowIndex?: number;
+  fieldId?: string;
   optionIndex?: number;
   message: string;
 };
@@ -66,20 +70,20 @@ function isValidLabel(label: string) {
   return label.trim() !== "" && Array.from(label).length <= 255;
 }
 
-function validateOptions(field: Field, fieldIndex: number) {
+function validateOptions(field: Field) {
   const errors: ValidationError[] = [];
   const options = field.options ?? [];
 
   if (isChoiceType(field.type)) {
     if (options.length === 0) {
       errors.push({
-        fieldIndex,
+        fieldId: field.id,
         message: "At least one option is required.",
       });
     }
   } else if (options.length > 0) {
     errors.push({
-      fieldIndex,
+      fieldId: field.id,
       message: "Only choice questions can have options.",
     });
   }
@@ -89,7 +93,7 @@ function validateOptions(field: Field, fieldIndex: number) {
   for (const [optionIndex, option] of options.entries()) {
     if (!isValidLabel(option.label)) {
       errors.push({
-        fieldIndex,
+        fieldId: field.id,
         optionIndex,
         message: "Option must use 1 to 255 characters.",
       });
@@ -97,7 +101,7 @@ function validateOptions(field: Field, fieldIndex: number) {
 
     if (!isValidId(option.id)) {
       errors.push({
-        fieldIndex,
+        fieldId: field.id,
         optionIndex,
         message: "Invalid option ID.",
       });
@@ -105,7 +109,7 @@ function validateOptions(field: Field, fieldIndex: number) {
 
     if (optionIds.has(option.id)) {
       errors.push({
-        fieldIndex,
+        fieldId: field.id,
         optionIndex,
         message: "Duplicate option ID.",
       });
@@ -117,14 +121,14 @@ function validateOptions(field: Field, fieldIndex: number) {
   return errors;
 }
 
-function validateFileField(field: Field, fieldIndex: number, fileFields: FileFields) {
+function validateFileField(field: Field, fileFields: FileFields) {
   const errors: ValidationError[] = [];
   const config = fileFields[field.id];
 
   if (field.type !== "file") {
     if (config !== undefined) {
       errors.push({
-        fieldIndex,
+        fieldId: field.id,
         message: "Non-file questions cannot have file settings.",
       });
     }
@@ -134,7 +138,7 @@ function validateFileField(field: Field, fieldIndex: number, fileFields: FileFie
 
   if (config === undefined) {
     errors.push({
-      fieldIndex,
+      fieldId: field.id,
       message: "File configuration is missing.",
     });
 
@@ -143,16 +147,46 @@ function validateFileField(field: Field, fieldIndex: number, fileFields: FileFie
 
   if (config.types.length === 0) {
     errors.push({
-      fieldIndex,
+      fieldId: field.id,
       message: "At least one file type is required.",
     });
   }
 
   if (!isValidFileSize(config.max_bytes)) {
     errors.push({
-      fieldIndex,
+      fieldId: field.id,
       message: "File size must be greater than 0 and at most 25 MiB.",
     });
+  }
+
+  return errors;
+}
+
+function validateSection(section: Section, sectionIndex: number) {
+  const errors: ValidationError[] = [];
+
+  if (!isValidLabel(section.title)) {
+    errors.push({
+      sectionIndex,
+      message: "Section title must use 1 to 255 characters.",
+    });
+  }
+
+  if (Array.from(section.description ?? "").length > 255) {
+    errors.push({
+      sectionIndex,
+      message: "Section description must use at most 255 characters.",
+    });
+  }
+
+  for (const [rowIndex, row] of section.rows.entries()) {
+    if (row.length === 0) {
+      errors.push({
+        sectionIndex,
+        rowIndex,
+        message: "Row needs at least one question.",
+      });
+    }
   }
 
   return errors;
@@ -162,34 +196,35 @@ export function validateForm(form: Form, fileFields: FileFields) {
   const errors: ValidationError[] = [];
   const fieldIds = new Set<string>();
 
-  for (const [fieldIndex, field] of (form.fields ?? []).entries()) {
+  for (const [sectionIndex, section] of (form.sections ?? []).entries()) {
+    errors.push(...validateSection(section, sectionIndex));
+  }
+
+  for (const field of formFields(form)) {
     if (!isValidLabel(field.label)) {
       errors.push({
-        fieldIndex,
+        fieldId: field.id,
         message: "Question must use 1 to 255 characters.",
       });
     }
 
     if (!isValidId(field.id)) {
       errors.push({
-        fieldIndex,
+        fieldId: field.id,
         message: "Invalid question ID.",
       });
     }
 
     if (fieldIds.has(field.id)) {
       errors.push({
-        fieldIndex,
+        fieldId: field.id,
         message: "Duplicate question ID.",
       });
     }
 
     fieldIds.add(field.id);
 
-    errors.push(
-      ...validateOptions(field, fieldIndex),
-      ...validateFileField(field, fieldIndex, fileFields),
-    );
+    errors.push(...validateOptions(field), ...validateFileField(field, fileFields));
   }
 
   return errors;

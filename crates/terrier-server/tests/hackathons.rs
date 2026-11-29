@@ -32,7 +32,7 @@ async fn admin_can_create_configure_and_deactivate_a_hackathon() -> anyhow::Resu
         "application_deadline": "2027-01-01T00:00:00Z",
         "team_formation_deadline": "2027-01-02T00:00:00Z",
         "submission_deadline": "2027-01-03T00:00:00Z",
-        "application_schema": {"fields": []}
+        "application_schema": {"sections": []}
     });
     let input = json!({"slug": "test-hackathon", "settings": settings});
     let forbidden = app
@@ -173,28 +173,37 @@ async fn setup_rejects_malformed_application_forms() -> anyhow::Result<()> {
 
     for (form, field) in [
         (json!([]), "settings.application_schema"),
+        (json!({"fields": []}), "settings.application_schema"),
         (
-            json!({"fields": [{"id": "school", "label": "School", "type": "essay", "required": true}]}),
+            json!({"sections": [{"title": "", "rows": [[]]}]}),
+            "settings.application_schema.sections[0].title",
+        ),
+        (
+            json!({"sections": [{"title": "Application", "rows": [[]]}]}),
+            "settings.application_schema.sections[0].rows[0]",
+        ),
+        (
+            json!({"sections": [{"title": "Application", "rows": [[{"id": "school", "label": "School", "type": "essay", "required": true}]]}]}),
             "settings.application_schema",
         ),
         (
-            json!({"fields": [
+            json!({"sections": [{"title": "Application", "rows": [[
                 {"id": "school", "label": "School", "type": "text", "required": true},
                 {"id": "school", "label": "College", "type": "text", "required": false}
-            ]}),
-            "settings.application_schema.fields[1].id",
+            ]]}]}),
+            "settings.application_schema.sections[0].rows[0][1].id",
         ),
         (
-            json!({"fields": [{"id": "shirt", "label": "Shirt", "type": "single_choice", "required": true}]}),
-            "settings.application_schema.fields[0].options",
+            json!({"sections": [{"title": "Application", "rows": [[{"id": "shirt", "label": "Shirt", "type": "single_choice", "required": true}]]}]}),
+            "settings.application_schema.sections[0].rows[0][0].options",
         ),
         (
-            json!({"fields": [{"id": "portfolio", "label": "Portfolio", "type": "file", "required": false}]}),
-            "settings.application_schema.fields[0].type",
+            json!({"sections": [{"title": "Application", "rows": [[{"id": "portfolio", "label": "Portfolio", "type": "file", "required": false}]]}]}),
+            "settings.application_schema.sections[0].rows[0][0].type",
         ),
         (
-            json!({"fields": [{"id": "resume", "label": "Resume link", "type": "url", "required": false}]}),
-            "settings.application_schema.fields[0].type",
+            json!({"sections": [{"title": "Application", "rows": [[{"id": "resume", "label": "Resume link", "type": "url", "required": false}]]}]}),
+            "settings.application_schema.sections[0].rows[0][0].type",
         ),
     ] {
         let response = app.send(create("malformed", form.clone())?).await?;
@@ -207,11 +216,14 @@ async fn setup_rejects_malformed_application_forms() -> anyhow::Result<()> {
         assert!(error["fields"].get(field).is_some(), "{form}: {error}");
     }
 
-    let form = json!({"fields": [
-        {"id": "school", "label": "School", "type": "text", "required": true},
-        {"id": "shirt", "label": "Shirt size", "type": "single_choice", "required": false,
-         "options": [{"id": "s", "label": "Small"}]},
-        {"id": "resume", "label": "Resume", "type": "file", "required": false}
+    let form = json!({"sections": [
+        {"title": "About you", "description": "Tell us a little about yourself", "rows": [
+            [{"id": "school", "label": "School", "type": "text", "required": true},
+             {"id": "shirt", "label": "Shirt size", "type": "single_choice", "required": false,
+              "options": [{"id": "s", "label": "Small"}]}],
+            [{"id": "resume", "label": "Resume", "type": "file", "required": false}]
+        ]},
+        {"title": "Later", "rows": []}
     ]});
     let response = app.send(create("valid-form", form.clone())?).await?;
     assert_eq!(response.status(), StatusCode::CREATED);

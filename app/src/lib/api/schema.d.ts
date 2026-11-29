@@ -367,8 +367,8 @@ export interface components {
     };
     /** @description A hackathon's application form. Answers are keyed by field `id`. */
     Form: {
-      /** @description Questions in display order. Older hackathons store `{}`, which is a form with no fields. */
-      fields?: components["schemas"]["Field"][];
+      /** @description Sections in display order. `{}` is a form with no sections. */
+      sections?: components["schemas"]["Section"][];
     };
     Hackathon: {
       is_active: boolean;
@@ -402,6 +402,14 @@ export interface components {
        *     A save based on an older version fails with `stale_revision` unless it changes nothing.
        */
       version?: number | null;
+    };
+    /** @description A titled group of questions. */
+    Section: {
+      /** @description A short line shown under the title. */
+      description?: string | null;
+      /** @description Rows shown top to bottom. Questions in a row are shown side by side. */
+      rows: components["schemas"]["Field"][][];
+      title: string;
     };
     Settings: {
       /** Format: date-time */

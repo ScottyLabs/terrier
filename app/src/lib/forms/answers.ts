@@ -1,3 +1,4 @@
+import { formFields } from "./form";
 import type { Answer, Answers, Form } from "./types";
 
 /** JSON for comparing one answer. */
@@ -42,7 +43,7 @@ export function answerNumber(answer: Answer | undefined) {
  * answers to removed questions only while they are unchanged. Lists the questions it put back.
  */
 export function restoreRemovedAnswers(answers: Answers, saved: Answers, form: Form) {
-  const questions = new Set((form.fields ?? []).map((field) => field.id));
+  const questions = new Set(formFields(form).map((field) => field.id));
   const restored: Answers = {};
   const removed: string[] = [];
 

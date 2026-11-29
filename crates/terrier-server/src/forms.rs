@@ -14,9 +14,21 @@ const LONG_TEXT_LIMIT: usize = 10_000;
 #[derive(Clone, Deserialize, Serialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Form {
-    /// Questions in display order. Older hackathons store `{}`, which is a form with no fields.
+    /// Sections in display order. `{}` is a form with no sections.
     #[serde(default)]
-    pub fields: Vec<Field>,
+    pub sections: Vec<Section>,
+}
+
+/// A titled group of questions.
+#[derive(Clone, Deserialize, Serialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Section {
+    pub title: String,
+    /// A short description shown under the title.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    /// Rows in display order. Questions in a row are shown side by side.
+    pub rows: Vec<Vec<Field>>,
 }
 
 #[derive(Clone, Deserialize, Serialize, ToSchema)]
@@ -95,13 +107,34 @@ fn is_label(label: &str) -> bool {
 }
 
 impl Form {
+    /// Every question in display order, with its path such as `sections[0].rows[1][0]`.
+    fn fields(&self) -> impl Iterator<Item = (String, &Field)> {
+        self.sections
+            .iter()
+            .enumerate()
+            .flat_map(|(section_index, section)| {
+                section
+                    .rows
+                    .iter()
+                    .enumerate()
+                    .flat_map(move |(row_index, row)| {
+                        row.iter().enumerate().map(move |(index, field)| {
+                            (
+                                format!("sections[{section_index}].rows[{row_index}][{index}]"),
+                                field,
+                            )
+                        })
+                    })
+            })
+    }
+
     /// Parses and checks a form definition. Error keys are relative to the form, such as `fields[0].id`.
     pub fn parse(value: &Value) -> Result<Self, BTreeMap<String, String>> {
         // Serde also accepts a struct written as a list, so `[]` would parse as an empty form.
         if !value.is_object() {
             return Err(BTreeMap::from([(
                 String::new(),
-                "Send the application form as an object with a `fields` list.".into(),
+                "Send the application form as an object with a `sections` list.".into(),
             )]));
         }
         let form: Self = serde_json::from_value(value.clone()).map_err(|error| {
@@ -111,9 +144,35 @@ impl Form {
             )])
         })?;
         let mut errors = BTreeMap::new();
+        for (index, section) in form.sections.iter().enumerate() {
+            if !is_label(&section.title) {
+                errors.insert(
+                    format!("sections[{index}].title"),
+                    "Use 1 to 255 characters.".into(),
+                );
+            }
+            if section
+                .description
+                .as_ref()
+                .is_some_and(|description| description.chars().count() > SHORT_TEXT_LIMIT)
+            {
+                errors.insert(
+                    format!("sections[{index}].description"),
+                    "Use at most 255 characters.".into(),
+                );
+            }
+            for (row_index, row) in section.rows.iter().enumerate() {
+                if row.is_empty() {
+                    errors.insert(
+                        format!("sections[{index}].rows[{row_index}]"),
+                        "Add at least one question to this row.".into(),
+                    );
+                }
+            }
+        }
         let mut ids = HashSet::new();
-        for (index, field) in form.fields.iter().enumerate() {
-            let at = |part: &str| format!("fields[{index}].{part}");
+        for (path, field) in form.fields() {
+            let at = |part: &str| format!("{path}.{part}");
             if !is_key(&field.id) {
                 errors.insert(
                     at("id"),
@@ -135,7 +194,7 @@ impl Form {
             }
             let mut option_ids = HashSet::new();
             for (option_index, option) in field.options.iter().enumerate() {
-                let at = |part: &str| format!("fields[{index}].options[{option_index}].{part}");
+                let at = |part: &str| format!("{path}.options[{option_index}].{part}");
                 if !is_key(&option.id) {
                     errors.insert(
                         at("id"),
@@ -160,7 +219,7 @@ impl Form {
     /// Checks that `file` questions are exactly the questions with upload rules, because uploads are accepted only for `file_fields` keys. Error keys are relative to the form.
     pub fn check_file_questions(&self, file_fields: &FileFields) -> BTreeMap<String, String> {
         let mut errors = BTreeMap::new();
-        for (index, field) in self.fields.iter().enumerate() {
+        for (path, field) in self.fields() {
             let is_file = field.kind == FieldType::File;
             if is_file == file_fields.contains_key(&field.id) {
                 continue;
@@ -170,7 +229,7 @@ impl Form {
             } else {
                 "This ID has upload rules in the file fields. Make it a file question or use another ID."
             };
-            errors.insert(format!("fields[{index}].type"), message.into());
+            errors.insert(format!("{path}.type"), message.into());
         }
         errors
     }
@@ -188,12 +247,13 @@ impl Form {
     ) -> BTreeMap<String, String> {
         let mut errors = BTreeMap::new();
         let unchanged = |key: &str, answer: &Value| stored.get(key) == Some(answer);
+        let fields: Vec<&Field> = self.fields().map(|(_, field)| field).collect();
         for (key, answer) in answers {
-            if !self.fields.iter().any(|field| &field.id == key) && !unchanged(key, answer) {
+            if !fields.iter().any(|field| &field.id == key) && !unchanged(key, answer) {
                 errors.insert(key.clone(), "This question is not on the form.".into());
             }
         }
-        for field in &self.fields {
+        for field in fields {
             let answer = answers.get(&field.id).filter(|answer| !is_blank(answer));
             match answer {
                 None if submit && field.required => {
@@ -307,21 +367,30 @@ mod tests {
     use super::*;
 
     fn form() -> Form {
-        Form::parse(&json!({"fields": [
-            {"id": "name", "label": "Name", "type": "text", "required": true},
-            {"id": "bio", "label": "About you", "type": "long_text", "required": false},
-            {"id": "email", "label": "Email", "type": "email", "required": false},
-            {"id": "site", "label": "Website", "type": "url", "required": false},
-            {"id": "year", "label": "Year", "type": "integer", "required": true},
-            {"id": "gpa", "label": "GPA", "type": "number", "required": false},
-            {"id": "shirt", "label": "Shirt", "type": "single_choice", "required": false,
-             "options": [{"id": "s", "label": "S"}, {"id": "m", "label": "M"}]},
-            {"id": "diet", "label": "Diet", "type": "multi_choice", "required": false,
-             "options": [{"id": "vegan", "label": "Vegan"}, {"id": "halal", "label": "Halal"}]},
-            {"id": "conduct", "label": "Code of conduct", "type": "checkbox", "required": true},
-            {"id": "resume", "label": "Resume", "type": "file", "required": false}
+        Form::parse(&json!({"sections": [
+            {"title": "About you", "description": "Tell us a little about yourself", "rows": [
+                [{"id": "name", "label": "Name", "type": "text", "required": true},
+                 {"id": "email", "label": "Email", "type": "email", "required": false}],
+                [{"id": "bio", "label": "About you", "type": "long_text", "required": false}],
+                [{"id": "site", "label": "Website", "type": "url", "required": false}],
+                [{"id": "year", "label": "Year", "type": "integer", "required": true},
+                 {"id": "gpa", "label": "GPA", "type": "number", "required": false}]
+            ]},
+            {"title": "Logistics", "rows": [
+                [{"id": "shirt", "label": "Shirt", "type": "single_choice", "required": false,
+                  "options": [{"id": "s", "label": "S"}, {"id": "m", "label": "M"}]},
+                 {"id": "diet", "label": "Diet", "type": "multi_choice", "required": false,
+                  "options": [{"id": "vegan", "label": "Vegan"}, {"id": "halal", "label": "Halal"}]}],
+                [{"id": "conduct", "label": "Code of conduct", "type": "checkbox", "required": true}],
+                [{"id": "resume", "label": "Resume", "type": "file", "required": false}]
+            ]}
         ]}))
         .unwrap_or_else(|errors| panic!("{errors:?}"))
+    }
+
+    /// A form with one section holding `rows`.
+    fn rows(rows: Value) -> Value {
+        json!({"sections": [{"title": "Section", "rows": rows}]})
     }
 
     fn answers(value: Value) -> Map<String, Value> {
@@ -333,51 +402,85 @@ mod tests {
     }
 
     #[test]
-    fn empty_objects_are_forms_without_fields() {
+    fn empty_objects_are_forms_without_sections() {
         let form = Form::parse(&json!({})).unwrap_or_else(|errors| panic!("{errors:?}"));
-        assert!(form.fields.is_empty());
+        assert!(form.sections.is_empty());
         assert!(form.check(&Map::new(), &Map::new(), true).is_empty());
+    }
+
+    #[test]
+    fn sections_may_be_empty() {
+        let form = Form::parse(&json!({"sections": [{"title": "Later", "rows": []}]}))
+            .unwrap_or_else(|errors| panic!("{errors:?}"));
+        assert_eq!(form.sections.len(), 1);
     }
 
     #[test]
     fn malformed_forms_are_rejected_with_field_paths() {
         for (form, expected) in [
             (
-                json!({"fields": [{"id": "a", "label": "A", "type": "essay", "required": true}]}),
+                rows(json!([[{"id": "a", "label": "A", "type": "essay", "required": true}]])),
                 vec![""],
             ),
             (
-                json!({"fields": [{"id": "a", "label": "A", "type": "text"}]}),
+                rows(json!([[{"id": "a", "label": "A", "type": "text"}]])),
                 vec![""],
             ),
-            (json!({"title": "Form", "fields": []}), vec![""]),
-            (json!({"fields": "school"}), vec![""]),
+            (json!({"fields": []}), vec![""]),
+            (json!({"title": "Form", "sections": []}), vec![""]),
+            (json!({"sections": "school"}), vec![""]),
+            (json!({"sections": [{"rows": []}]}), vec![""]),
+            (
+                json!({"sections": [{"title": "S", "rows": [{"id": "a", "label": "A", "type": "text", "required": true}]}]}),
+                vec![""],
+            ),
             (json!([]), vec![""]),
             (json!(null), vec![""]),
             (
-                json!({"fields": [
-                    {"id": "a", "label": "A", "type": "text", "required": true},
-                    {"id": "a", "label": "B", "type": "text", "required": true}
+                json!({"sections": [{"title": " ", "description": "x".repeat(256), "rows": []}]}),
+                vec!["sections[0].description", "sections[0].title"],
+            ),
+            (
+                rows(json!([[{"id": "a", "label": "A", "type": "text", "required": true}], []])),
+                vec!["sections[0].rows[1]"],
+            ),
+            (
+                json!({"sections": [
+                    {"title": "One", "rows": [[{"id": "a", "label": "A", "type": "text", "required": true}]]},
+                    {"title": "Two", "rows": [[
+                        {"id": "b", "label": "B", "type": "text", "required": true},
+                        {"id": "a", "label": "C", "type": "text", "required": true}
+                    ]]}
                 ]}),
-                vec!["fields[1].id"],
+                vec!["sections[1].rows[0][1].id"],
             ),
             (
-                json!({"fields": [{"id": "School", "label": " ", "type": "text", "required": true}]}),
-                vec!["fields[0].id", "fields[0].label"],
+                rows(json!([[{"id": "School", "label": " ", "type": "text", "required": true}]])),
+                vec!["sections[0].rows[0][0].id", "sections[0].rows[0][0].label"],
             ),
             (
-                json!({"fields": [{"id": "a", "label": "A", "type": "single_choice", "required": true}]}),
-                vec!["fields[0].options"],
+                rows(
+                    json!([[{"id": "a", "label": "A", "type": "single_choice", "required": true}]]),
+                ),
+                vec!["sections[0].rows[0][0].options"],
             ),
             (
-                json!({"fields": [{"id": "a", "label": "A", "type": "text", "required": true,
-                    "options": [{"id": "x", "label": "X"}]}]}),
-                vec!["fields[0].options"],
+                rows(
+                    json!([[{"id": "a", "label": "A", "type": "text", "required": true,
+                    "options": [{"id": "x", "label": "X"}]}]]),
+                ),
+                vec!["sections[0].rows[0][0].options"],
             ),
             (
-                json!({"fields": [{"id": "a", "label": "A", "type": "multi_choice", "required": true,
-                    "options": [{"id": "x", "label": "X"}, {"id": "x", "label": ""}]}]}),
-                vec!["fields[0].options[1].id", "fields[0].options[1].label"],
+                rows(
+                    json!([[], [{"id": "a", "label": "A", "type": "multi_choice", "required": true,
+                    "options": [{"id": "x", "label": "X"}, {"id": "x", "label": ""}]}]]),
+                ),
+                vec![
+                    "sections[0].rows[0]",
+                    "sections[0].rows[1][0].options[1].id",
+                    "sections[0].rows[1][0].options[1].label",
+                ],
             ),
         ] {
             let errors = Form::parse(&form)
@@ -385,6 +488,21 @@ mod tests {
                 .unwrap_or_else(|| panic!("accepted {form}"));
             assert_eq!(keys(errors), expected, "{form}");
         }
+    }
+
+    #[test]
+    fn file_questions_need_upload_rules() {
+        let form = form();
+        let rules: FileFields = serde_json::from_value(json!({"resume": {}, "bio": {}})).unwrap();
+        assert_eq!(
+            keys(form.check_file_questions(&rules)),
+            ["sections[0].rows[1][0].type"]
+        );
+        let rules: FileFields = serde_json::from_value(json!({})).unwrap();
+        assert_eq!(
+            keys(form.check_file_questions(&rules)),
+            ["sections[1].rows[2][0].type"]
+        );
     }
 
     #[test]

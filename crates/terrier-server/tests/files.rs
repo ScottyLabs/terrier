@@ -41,7 +41,7 @@ async fn fixture(app: &TestApp, scope: Scope, sql: String) -> anyhow::Result<()>
 /// Creates an open hackathon with the default file fields and a form asking for a resume.
 async fn hackathon(app: &TestApp, slug: &str) -> anyhow::Result<Uuid> {
     let id = Uuid::new_v4();
-    let form = r#"{"fields":[{"id":"resume","label":"Resume","type":"file","required":false}]}"#;
+    let form = r#"{"sections":[{"title":"Application","rows":[[{"id":"resume","label":"Resume","type":"file","required":false}]]}]}"#;
     fixture(app, Scope::Global, format!(
         "INSERT INTO hackathon(id,slug,name,description,is_active,max_team_size,max_participants,location,contact_email,application_schema,data,application_deadline,team_formation_deadline,submission_deadline)
             VALUES('{id}','{slug}','Fixture','Fixture',true,4,100,'Campus','fixture@example.com','{form}','{{}}',clock_timestamp()+interval '1 day',clock_timestamp()+interval '2 days',clock_timestamp()+interval '3 days')"
@@ -367,7 +367,7 @@ async fn hackathon_file_fields_set_types_and_sizes() -> anyhow::Result<()> {
         &app,
         Scope::HackathonExclusive(id),
         format!(
-            r#"UPDATE hackathon SET file_fields='{{"portfolio":{{"types":["*/*"],"max_bytes":16}}}}', application_schema='{{"fields":[{{"id":"portfolio","label":"Portfolio","type":"file","required":false}}]}}' WHERE id='{id}'"#
+            r#"UPDATE hackathon SET file_fields='{{"portfolio":{{"types":["*/*"],"max_bytes":16}}}}', application_schema='{{"sections":[{{"title":"Application","rows":[[{{"id":"portfolio","label":"Portfolio","type":"file","required":false}}]]}}]}}' WHERE id='{id}'"#
         ),
     )
     .await?;
@@ -695,7 +695,7 @@ async fn uploads_stop_at_the_server_size_cap() -> anyhow::Result<()> {
         &app,
         Scope::HackathonExclusive(id),
         format!(
-            r#"UPDATE hackathon SET file_fields='{{"portfolio":{{"types":["*/*"],"max_bytes":{cap}}}}}', application_schema='{{"fields":[{{"id":"portfolio","label":"Portfolio","type":"file","required":false}}]}}' WHERE id='{id}'"#
+            r#"UPDATE hackathon SET file_fields='{{"portfolio":{{"types":["*/*"],"max_bytes":{cap}}}}}', application_schema='{{"sections":[{{"title":"Application","rows":[[{{"id":"portfolio","label":"Portfolio","type":"file","required":false}}]]}}]}}' WHERE id='{id}'"#
         ),
     )
     .await?;

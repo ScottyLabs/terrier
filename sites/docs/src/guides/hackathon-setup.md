@@ -23,7 +23,7 @@ x-csrf-token: <csrf-token>
     "application_deadline": "2027-01-01T00:00:00Z",
     "team_formation_deadline": "2027-01-02T00:00:00Z",
     "submission_deadline": "2027-01-03T00:00:00Z",
-    "application_schema": {"fields": []}
+    "application_schema": {"sections": []}
   }
 }
 ```
@@ -57,20 +57,41 @@ To deactivate the hackathon, send `{"version": 1, "is_active": false}` with the 
 
 ## Application form format
 
-`application_schema` holds an ordered `fields` list. Applicants answer with an object keyed by each field's `id`.
+`application_schema` holds an ordered `sections` list. Each section has a title, an optional short description, and `rows` of questions. Each row is a list of one or more questions that will appear side by side in the application form. Applicants answer with an object keyed by each question's `id`.
 
 ```json
 {
-  "fields": [
-    {"id": "school", "label": "School", "type": "text", "required": true},
-    {"id": "shirt", "label": "Shirt size", "type": "single_choice", "required": false,
-     "options": [{"id": "s", "label": "Small"}, {"id": "m", "label": "Medium"}]},
-    {"id": "conduct", "label": "I agree to the code of conduct", "type": "checkbox", "required": true}
+  "sections": [
+    {
+      "title": "Personal information",
+      "description": "Tell us a little about yourself",
+      "rows": [
+        [
+          {"id": "first_name", "label": "First name", "type": "text", "required": true},
+          {"id": "last_name", "label": "Last name", "type": "text", "required": true}
+        ],
+        [{"id": "school", "label": "School", "type": "text", "required": true}]
+      ]
+    },
+    {
+      "title": "Logistics",
+      "rows": [
+        [{"id": "shirt", "label": "Shirt size", "type": "single_choice", "required": false,
+          "options": [{"id": "s", "label": "Small"}, {"id": "m", "label": "Medium"}]}],
+        [{"id": "conduct", "label": "I agree to the code of conduct", "type": "checkbox", "required": true}]
+      ]
+    }
   ]
 }
 ```
 
-| Property | Rule |
+| Section property | Rule |
+| -- | -- |
+| `title` | 1 to 255 characters |
+| `description` | Optional, up to 255 characters |
+| `rows` | A list of rows. Each row is a list of at least one question. |
+
+| Question property | Rule |
 | -- | -- |
 | `id` | Up to 64 lowercase letters, digits and underscores, starting with a letter; unique in the form. Keep it when renaming or reordering a question, because answers are stored under it |
 | `label` | The question text, 1 to 255 characters |
@@ -95,7 +116,7 @@ Each `file` question needs upload rules under the same key in `file_fields`, and
 
 You can change the form after people start applying. Applicants keep their answers to removed questions, and an answer that no longer fits an edited question must be fixed before the applicant can submit again.
 
-A form that breaks these rules is rejected with 422. Each error key points at the problem, such as `settings.application_schema.fields[1].id`. An empty object `{}` is a form with no questions.
+A form that breaks these rules is rejected with 422. Each error key points at the problem, such as `settings.application_schema.sections[0].rows[1][0].id` for the first question in the second row of the first section. An empty object `{}` is a form with no sections.
 
 See [API errors](../reference/api-errors.md) and [Frontend development](frontend.md) for client integration.
 
@@ -105,10 +126,11 @@ See [API errors](../reference/api-errors.md) and [Frontend development](frontend
 | -- | -- |
 | `/organizer/hackathons/new` | Create a hackathon. Only global admins can create. |
 | `/organizer/hackathons/[slug]/settings` | Edit name, description, location, contact email, limits, and deadlines. |
+| `/organizer/hackathons/[slug]/form` | Build the application form, with a live preview of what applicants see. |
 
-Both pages share `HackathonSettingsForm`, which checks the same rules as the server before sending: text fields use 1 to 255 characters, the team size fits within the participant limit, and deadlines are in order. Deadlines are entered and shown in the browser's time zone, which the form displays.
+The new and settings pages share `HackathonSettingsForm`, which checks the same rules as the server before sending: text fields use 1 to 255 characters, the team size fits within the participant limit, and deadlines are in order. Deadlines are entered and shown in the browser's time zone, which the form displays.
 
-Saving sends every settings field with the `version` the page loaded. The form passes `application_schema` through unchanged so it never overwrites the form editor's work. New hackathons start with `{"fields": []}`.
+Saving sends every settings field with the `version` the page loaded. The form passes `application_schema` through unchanged so it never overwrites the form editor's work. New hackathons start with `{"sections": []}`.
 
 | Response | What the page does |
 | -- | -- |
@@ -118,3 +140,5 @@ Saving sends every settings field with the `version` the page loaded. The form p
 | 403 | Shows a permission message. |
 
 Deactivating sends only `version` and `is_active: false`, asks for confirmation first, and returns to the home page. The API cannot reactivate a hackathon, so this cannot be undone from the UI.
+
+In the form editor, add a section, give it a title and an optional description, then add questions to it. **Add row** adds a new row with one question at the end of the section. To place questions side by side, use **Add question to row** on an existing row. **Own row** moves a question back onto a row by itself, and **Move left** and **Move right** reorder questions within a row. **Move row up** and **Move row down** reorder rows and carry a row into the neighboring section at the top or bottom of a section. Removing a section that has questions asks for confirmation first.

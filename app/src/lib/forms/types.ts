@@ -2,6 +2,8 @@ import type { components } from "$lib/api/schema";
 
 export type Form = components["schemas"]["Form"];
 
+export type Section = components["schemas"]["Section"];
+
 export type Field = components["schemas"]["Field"];
 
 export type Answer = components["schemas"]["Answer"];

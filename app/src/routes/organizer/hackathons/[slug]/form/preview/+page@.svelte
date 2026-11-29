@@ -6,6 +6,7 @@
   import { normalizeFileFields } from "$lib/components/organizer/form-editor";
   import { openPreviewChannel } from "$lib/components/organizer/preview-channel";
   import FormRenderer from "$lib/forms/FormRenderer.svelte";
+  import { formFields } from "$lib/forms/form";
   import type { Answers, AttachedFile, Upload } from "$lib/forms/types";
   import { scottylabsTheme, themeStyle } from "$lib/themes";
   import type { PageProps } from "./$types";
@@ -73,7 +74,7 @@
     <h1>Apply to {hackathon.settings.name}</h1>
     <p class="intro">{hackathon.settings.description}</p>
     <form onsubmit={(event) => event.preventDefault()}>
-      {#if !form.fields?.length}
+      {#if formFields(form).length === 0}
         <p class="intro">No questions yet.</p>
       {:else}
         <FormRenderer {form} bind:answers upload={previewUpload} {files} {fileRules} />

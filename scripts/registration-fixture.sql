@@ -9,7 +9,17 @@ INSERT INTO hackathon (
 ) VALUES (
     gen_random_uuid(), 'registration-test', 'Registration test', 'Local fixture',
     true, 4, 100, 'Campus', 'test@example.com',
-    '{"fields":[{"id":"school","label":"School","type":"text","required":true},{"id":"resume","label":"Resume","type":"file","required":true}]}',
+    '{"sections":[
+        {
+            "title":"Personal Information",
+            "description":"Tell us a little about yourself.",
+            "rows":[
+                [{"id":"first_name","label":"First name","type":"text","required":true},{"id":"last_name","label":"Last name","type":"text","required":true}],
+                [{"id":"school","label":"School","type":"text","required":true}],
+                [{"id":"resume","label":"Resume","type":"file","required":true}]
+            ]
+        }
+    ]}',
     '{}', clock_timestamp() + interval '7 days', clock_timestamp() + interval '8 days',
     clock_timestamp() + interval '9 days'
 )

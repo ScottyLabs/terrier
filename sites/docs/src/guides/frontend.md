@@ -28,7 +28,7 @@ Read `data` for successful responses and handle `error` for rejected requests. T
 <FormRenderer form={settings.application_schema} bind:answers {errors} readonly={false} />
 ```
 
-- `answers` is bound and keyed by field `id`.
+- `answers` is bound and keyed by field `id`. Sections show as headings, and the questions in a row sit side by side.
 - `errors` maps field IDs to messages; strip the `data.` prefix from API `fields` keys.
 - `upload` is optional. It receives the field and file and resolves to the attachment ID. Without it, file questions say that upload is not available, which suits a preview.
 - `fileRules` is the hackathon's `settings.file_fields`, used to limit the file picker and show accepted types and size. `files` names and links attached files by ID.

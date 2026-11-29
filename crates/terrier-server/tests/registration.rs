@@ -33,8 +33,7 @@ async fn fixture(app: &TestApp, scope: Scope, sql: String) -> anyhow::Result<()>
 }
 
 /// The fixture form: one optional text question, `school`.
-const FORM: &str =
-    r#"{"fields":[{"id":"school","label":"School","type":"text","required":false}]}"#;
+const FORM: &str = r#"{"sections":[{"title":"Application","rows":[[{"id":"school","label":"School","type":"text","required":false}]]}]}"#;
 
 /// Creates an active hackathon whose application deadline is `deadline` from now.
 async fn hackathon(app: &TestApp, slug: &str, deadline: &str) -> anyhow::Result<Uuid> {
@@ -539,10 +538,10 @@ async fn reviewer_gets_the_submitted_form_after_edits() -> anyhow::Result<()> {
         hacker.user_id
     );
 
-    let original = json!({"fields": [
+    let original = json!({"sections": [{"title": "Application", "rows": [[
         {"id": "school", "label": "School", "type": "single_choice", "required": true,
          "options": [{"id": "cmu", "label": "Carnegie Mellon University"}]}
-    ]});
+    ]]}]});
     set_form(&app, id, original.clone()).await?;
     let answers = json!({"school": "cmu"});
     let (status, draft) = put(&app, &hacker, &path, json!({"data": answers})).await?;
@@ -587,14 +586,14 @@ async fn answers_are_checked_against_the_form() -> anyhow::Result<()> {
     set_form(
         &app,
         id,
-        json!({"fields": [
+        json!({"sections": [{"title": "Application", "rows": [[
             {"id": "school", "label": "School", "type": "text", "required": true},
             {"id": "year", "label": "Graduation year", "type": "number", "required": true},
             {"id": "shirt", "label": "Shirt size", "type": "single_choice", "required": false,
              "options": [{"id": "s", "label": "Small"}, {"id": "m", "label": "Medium"}]},
             {"id": "conduct", "label": "I agree to the code of conduct", "type": "checkbox",
              "required": true}
-        ]}),
+        ]]}]}),
     )
     .await?;
     let path = format!(
@@ -718,8 +717,8 @@ async fn an_invalid_stored_form_fails_loudly() -> anyhow::Result<()> {
         hacker.user_id
     );
     for form in [
-        json!({"fields": [{"id": "school", "type": "essay"}]}),
-        json!({"fields": [{"id": "portfolio", "label": "Portfolio", "type": "file", "required": false}]}),
+        json!({"sections": [{"title": "Application", "rows": [[{"id": "school", "type": "essay"}]]}]}),
+        json!({"sections": [{"title": "Application", "rows": [[{"id": "portfolio", "label": "Portfolio", "type": "file", "required": false}]]}]}),
     ] {
         set_form(&app, id, form.clone()).await?;
         let (status, error) = put(&app, &hacker, &path, json!({"data": {}})).await?;
@@ -787,12 +786,12 @@ async fn form_edits_keep_saved_answers() -> anyhow::Result<()> {
     set_form(
         &app,
         id,
-        json!({"fields": [
+        json!({"sections": [{"title": "Application", "rows": [[
             {"id": "school", "label": "School", "type": "text", "required": true},
             {"id": "github", "label": "GitHub", "type": "text", "required": false},
             {"id": "shirt", "label": "Shirt size", "type": "single_choice", "required": false,
              "options": [{"id": "s", "label": "Small"}, {"id": "xl", "label": "XL"}]}
-        ]}),
+        ]]}]}),
     )
     .await?;
     let answers = json!({"school": "CMU", "github": "ada", "shirt": "xl"});
@@ -801,11 +800,11 @@ async fn form_edits_keep_saved_answers() -> anyhow::Result<()> {
     set_form(
         &app,
         id,
-        json!({"fields": [
+        json!({"sections": [{"title": "Application", "rows": [[
             {"id": "school", "label": "School", "type": "text", "required": true},
             {"id": "shirt", "label": "Shirt size", "type": "single_choice", "required": false,
              "options": [{"id": "s", "label": "Small"}]}
-        ]}),
+        ]]}]}),
     )
     .await?;
 
