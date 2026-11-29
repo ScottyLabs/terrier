@@ -7,6 +7,7 @@
   import { normalizeFileFields, validateForm } from "$lib/components/organizer/form-editor";
   import { openPreviewChannel, previewWindowName } from "$lib/components/organizer/preview-channel";
   import FormRenderer from "$lib/forms/FormRenderer.svelte";
+  import type { Answers } from "$lib/forms/types";
   import type { PageProps } from "./$types";
 
   type Hackathon = components["schemas"]["Hackathon"];
@@ -27,6 +28,7 @@
   const errorCount = $derived(validateForm(draft.form, draft.fileRules).length);
   const dirty = $derived(JSON.stringify(draft) !== saved);
   let saving = $state(false);
+  const previewAnswers = $state<Answers>({});
 
   // Problems the server found that the editor's own checks don't cover.
   let serverErrors = $state<string[]>([]);
@@ -42,6 +44,8 @@
 
   let conflictDialog: HTMLDialogElement | undefined = $state();
   let conflictMessage = $state("");
+  let reloading = $state(false);
+  let reloadError = $state("");
 
   function load(fresh: Hackathon) {
     hackathon = fresh;
@@ -88,6 +92,7 @@
         showToast("The server didn't accept the form. See the problems below.", "error");
       } else if (response.status === 409) {
         conflictMessage = err?.message ?? "Someone else changed this hackathon.";
+        reloadError = "";
         conflictDialog?.showModal();
       } else if (response.status === 403) {
         showToast("You don't have permission to edit this hackathon.", "error");
@@ -102,17 +107,27 @@
   }
 
   async function reload() {
-    conflictDialog?.close();
+    if (reloading) return;
 
-    const { data: fresh } = await api.GET("/api/hackathons/{slug}", {
-      params: { path: { slug: hackathon.slug } },
-    });
+    reloading = true;
+    reloadError = "";
 
-    if (fresh) {
-      load(fresh);
-      showToast("Loaded the latest version.", "success");
-    } else {
-      showToast("Couldn't reload. Try again.", "error");
+    try {
+      const { data: fresh, error: err } = await api.GET("/api/hackathons/{slug}", {
+        params: { path: { slug: hackathon.slug } },
+      });
+
+      if (fresh) {
+        load(fresh);
+        conflictDialog?.close();
+        showToast("Loaded the latest version.", "success");
+      } else {
+        reloadError = err?.message ?? "Couldn't reload. Try again.";
+      }
+    } catch {
+      reloadError = "Couldn't reach the server. Check your connection and try again.";
+    } finally {
+      reloading = false;
     }
   }
 
@@ -159,9 +174,9 @@
 />
 
 <div class="form-page">
-  <section class="editor-column">
+  <fieldset class="editor-column" disabled={saving} aria-label="Form editor">
     <FormEditor bind:schema={draft.form} bind:fileFields={draft.fileRules} />
-  </section>
+  </fieldset>
 
   <aside class="preview-column">
     <div class="preview-head">
@@ -174,7 +189,7 @@
         <p class="preview-note">No questions yet. Add one in the editor to see it here.</p>
       {:else}
         <!-- The applicant page's renderer. Without `upload`, file questions show as unavailable. -->
-        <FormRenderer form={draft.form} fileRules={draft.fileRules} answers={{}} readonly />
+        <FormRenderer form={draft.form} fileRules={draft.fileRules} answers={previewAnswers} readonly />
       {/if}
     </div>
   </aside>
@@ -208,12 +223,26 @@
   </div>
 {/if}
 
-<dialog bind:this={conflictDialog} class="modal" aria-labelledby="form-conflict-title">
+<dialog
+  bind:this={conflictDialog}
+  class="modal"
+  aria-labelledby="form-conflict-title"
+  oncancel={(event) => {
+    if (reloading) event.preventDefault();
+  }}
+>
   <h2 id="form-conflict-title">Couldn't save your changes</h2>
   <p>{conflictMessage} Reloading shows the latest version and discards your unsaved edits.</p>
+  {#if reloadError}
+    <p role="alert">{reloadError}</p>
+  {/if}
   <div class="actions">
-    <button type="button" class="secondary" onclick={() => conflictDialog?.close()}>Keep editing</button>
-    <button type="button" onclick={reload}>Reload</button>
+    <button type="button" class="secondary" onclick={() => conflictDialog?.close()} disabled={reloading}>
+      Keep editing
+    </button>
+    <button type="button" onclick={reload} disabled={reloading}>
+      {reloading ? "Reloading..." : "Reload"}
+    </button>
   </div>
 </dialog>
 
@@ -223,6 +252,13 @@
     grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
     gap: 2rem;
     align-items: start;
+  }
+
+  .editor-column {
+    min-inline-size: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
   }
 
   .preview-column {
