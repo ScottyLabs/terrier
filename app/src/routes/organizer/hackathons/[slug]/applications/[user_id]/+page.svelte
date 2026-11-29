@@ -52,6 +52,82 @@
     ),
   );
 
+  const decisions = [
+    { status: "accepted", label: "Accept", done: "Accepted." },
+    { status: "waitlisted", label: "Waitlist", done: "Waitlisted." },
+    { status: "rejected", label: "Reject", done: "Rejected." },
+  ];
+
+  let reason = $state("");
+  let reasonError = $state<string | null>(null);
+  let deciding = $state(false);
+
+  // A changed accept or reject needs a reason; the first decision doesn't.
+  const reversing = $derived(application?.status === "accepted" || application?.status === "rejected");
+  const locked = $derived(application?.attendance_status === "confirmed");
+
+  let toast = $state<{ text: string; kind: "success" | "error" } | null>(null);
+  let toastTimer: ReturnType<typeof setTimeout> | undefined;
+
+  function showToast(text: string, kind: "success" | "error") {
+    toast = { text, kind };
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => {
+      toast = null;
+    }, 4000);
+  }
+
+  let conflictDialog: HTMLDialogElement | undefined = $state();
+  let conflictMessage = $state("");
+
+  async function decide(status: string, done: string) {
+    if (!application) return;
+
+    reasonError = null;
+
+    if (reversing && !reason.trim()) {
+      reasonError = "Give a reason for changing this decision.";
+
+      return;
+    }
+
+    deciding = true;
+
+    try {
+      const { data, error, response } = await api.PATCH("/api/hackathons/{slug}/applications/{user_id}/status", {
+        params: { path: { slug, user_id: userId } },
+        body: { status, version: application.version, reason: reason.trim() || null },
+      });
+
+      if (data) {
+        application = { ...application, ...data };
+        reason = "";
+        showToast(done, "success");
+      } else if (response.status === 422) {
+        reasonError = error?.fields?.reason ?? error?.fields?.status ?? "Check the decision and try again.";
+      } else if (response.status === 409 && error?.code === "stale_revision") {
+        conflictMessage = error.message;
+        conflictDialog?.showModal();
+      } else {
+        showToast(
+          response.status === 403
+            ? "You don't have permission to decide applications."
+            : (error?.message ?? "Couldn't save the decision. Try again."),
+          "error",
+        );
+      }
+    } catch {
+      showToast("Couldn't reach the server. Check your connection and try again.", "error");
+    } finally {
+      deciding = false;
+    }
+  }
+
+  async function reload() {
+    conflictDialog?.close();
+    await load(slug, userId);
+  }
+
   const formatTime = (iso: string) =>
     new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 </script>
@@ -80,6 +156,33 @@
     {/if}
   </dl>
 
+  <section class="decision">
+    <h2>Decision</h2>
+    {#if locked}
+      <p role="status">This applicant confirmed attendance, so the decision can't change.</p>
+    {:else}
+      {#if reversing}
+        <label for="reason">Reason for changing the decision</label>
+        <textarea id="reason" bind:value={reason} maxlength="1000"></textarea>
+      {/if}
+      {#if reasonError}<p role="alert">{reasonError}</p>{/if}
+      <div class="buttons">
+        {#each decisions as decision (decision.status)}
+          {#if decision.status !== application.status}
+            <button
+              type="button"
+              class:secondary={decision.status !== "accepted"}
+              disabled={deciding}
+              onclick={() => decide(decision.status, decision.done)}
+            >
+              {decision.label}
+            </button>
+          {/if}
+        {/each}
+      </div>
+    {/if}
+  </section>
+
   <section>
     <h2>Answers</h2>
     {#if application.submitted_form_schema}
@@ -94,6 +197,21 @@
     {/if}
   </section>
 {/if}
+
+{#if toast}
+  <div class="toast" class:error={toast.kind === "error"} role={toast.kind === "error" ? "alert" : "status"}>
+    {toast.text}
+  </div>
+{/if}
+
+<dialog bind:this={conflictDialog} class="modal" aria-labelledby="conflict-title">
+  <h2 id="conflict-title">Couldn't save the decision</h2>
+  <p>{conflictMessage}</p>
+  <div class="actions">
+    <button type="button" class="secondary" onclick={() => conflictDialog?.close()}>Close</button>
+    <button type="button" onclick={reload}>Reload</button>
+  </div>
+</dialog>
 
 <style>
   dl {
@@ -118,6 +236,17 @@
 
   .status {
     text-transform: capitalize;
+  }
+
+  .decision {
+    margin: 0 0 2rem;
+  }
+
+  .buttons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+    margin-top: 1rem;
   }
 
   a {
