@@ -21,10 +21,7 @@ export const MAX_FILE_SIZE = 25 * BYTES_PER_MIB;
 
 export type FileFields = Record<string, FileField>;
 
-export function normalizeFileFields(
-  form: Form,
-  fileFields: Record<string, FileRules> = {},
-): FileFields {
+export function normalizeFileFields(form: Form, fileFields: Record<string, FileRules> = {}) {
   const normalized: FileFields = Object.fromEntries(
     Object.entries(fileFields).map(([id, config]) => [
       id,
@@ -47,7 +44,7 @@ export function normalizeFileFields(
   return normalized;
 }
 
-export function isValidFileSize(bytes: number): boolean {
+export function isValidFileSize(bytes: number) {
   return Number.isInteger(bytes) && bytes > 0 && bytes <= MAX_FILE_SIZE;
 }
 
@@ -57,19 +54,19 @@ export type ValidationError = {
   message: string;
 };
 
-export function isChoiceType(type: FieldType): boolean {
+export function isChoiceType(type: FieldType) {
   return type === "single_choice" || type === "multi_choice";
 }
 
-function isValidId(id: string): boolean {
+function isValidId(id: string) {
   return /^[a-z][a-z0-9_]{0,63}$/u.test(id);
 }
 
-function isValidLabel(label: string): boolean {
+function isValidLabel(label: string) {
   return label.trim() !== "" && Array.from(label).length <= 255;
 }
 
-function validateOptions(field: Field, fieldIndex: number): ValidationError[] {
+function validateOptions(field: Field, fieldIndex: number) {
   const errors: ValidationError[] = [];
   const options = field.options ?? [];
 
@@ -120,11 +117,7 @@ function validateOptions(field: Field, fieldIndex: number): ValidationError[] {
   return errors;
 }
 
-function validateFileField(
-  field: Field,
-  fieldIndex: number,
-  fileFields: FileFields,
-): ValidationError[] {
+function validateFileField(field: Field, fieldIndex: number, fileFields: FileFields) {
   const errors: ValidationError[] = [];
   const config = fileFields[field.id];
 
@@ -165,7 +158,7 @@ function validateFileField(
   return errors;
 }
 
-export function validateForm(form: Form, fileFields: FileFields): ValidationError[] {
+export function validateForm(form: Form, fileFields: FileFields) {
   const errors: ValidationError[] = [];
   const fieldIds = new Set<string>();
 
@@ -193,8 +186,10 @@ export function validateForm(form: Form, fileFields: FileFields): ValidationErro
 
     fieldIds.add(field.id);
 
-    errors.push(...validateOptions(field, fieldIndex));
-    errors.push(...validateFileField(field, fieldIndex, fileFields));
+    errors.push(
+      ...validateOptions(field, fieldIndex),
+      ...validateFileField(field, fieldIndex, fileFields),
+    );
   }
 
   return errors;

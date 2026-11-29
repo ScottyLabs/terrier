@@ -1,7 +1,7 @@
 <!-- should use same imported types later -->
 <script lang="ts">
     import type { Form, Field, FieldType, FileField, FileFields } from "./form-editor";
-    import { FILE_TYPES, BYTES_PER_MIB, DEFAULT_FILE_SIZE, MAX_FILE_SIZE, 
+    import { FILE_TYPES, BYTES_PER_MIB, DEFAULT_FILE_SIZE, MAX_FILE_SIZE,
             isChoiceType, validateForm } from "./form-editor";
 
     let {
@@ -14,7 +14,7 @@
 
     let fields = $derived(schema.fields ?? []);
 
-    function generateId(prefix: string = "q"): string {
+    function generateId(prefix: string = "q") {
         return prefix + "_" + crypto.randomUUID().replaceAll("-", "");
     }
 
@@ -33,8 +33,6 @@
         schema.fields = fields.filter(
             (field) => field.id !== id
         );
-
-        delete fileFields[id];
     }
 
     function moveField(index: number, direction: -1 | 1) {
