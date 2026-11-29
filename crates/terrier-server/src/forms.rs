@@ -244,7 +244,7 @@ fn is_label(label: &str) -> bool {
 
 impl Form {
     /// Every item in display order, with its path such as `sections[0].rows[1][0]`.
-    fn fields(&self) -> impl Iterator<Item = (String, &Field)> {
+    pub(crate) fn fields(&self) -> impl Iterator<Item = (String, &Field)> {
         self.sections
             .iter()
             .enumerate()

@@ -4,6 +4,7 @@ pub mod auth;
 pub mod directory;
 pub mod entities;
 pub mod error;
+pub mod exports;
 pub mod files;
 pub mod forms;
 pub mod organizers;

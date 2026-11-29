@@ -1321,3 +1321,105 @@ async fn withdrawn_applications_cannot_be_decided() -> anyhow::Result<()> {
     }
     app.close().await
 }
+
+async fn export(
+    app: &TestApp,
+    session: &TestSession,
+    slug: &str,
+    body: Value,
+) -> anyhow::Result<(StatusCode, String)> {
+    let request = session
+        .authorize(
+            Request::builder()
+                .method(Method::POST)
+                .uri(format!("/api/hackathons/{slug}/applications/export")),
+        )
+        .header("content-type", "application/json")
+        .body(Body::from(body.to_string()))?;
+    let response = app.send(request).await?;
+    let status = response.status();
+    let bytes = to_bytes(response.into_body(), 1 << 20).await?;
+    Ok((status, String::from_utf8(bytes.to_vec())?))
+}
+
+#[tokio::test]
+async fn managers_export_submitted_applications_as_csv() -> anyhow::Result<()> {
+    let app = TestApp::new().await?;
+    let manager = app.login("manager").await?;
+    let staff = app.login("staff").await?;
+    let hacker = app.login("hacker").await?;
+    let drafter = app.login("drafter").await?;
+    let id = hackathon(&app, "export", "1 day").await?;
+    organizer(&app, id, manager.user_id, "'application_management'").await?;
+    organizer(&app, id, staff.user_id, "").await?;
+    set_form(
+        &app,
+        id,
+        json!({"sections": [{"title": "About you", "rows": [
+            [{"id": "school", "label": "School", "type": "text", "required": false}],
+            [{"id": "resume", "label": "Resume", "type": "file", "required": false}]
+        ]}]}),
+    )
+    .await?;
+    let path = format!("/api/hackathons/export/applications/{}", hacker.user_id);
+    let (status, _) = put(
+        &app,
+        &hacker,
+        &path,
+        json!({"data": {"school": "=CMU"}, "submit": true}),
+    )
+    .await?;
+    assert_eq!(status, StatusCode::OK);
+    let path = format!("/api/hackathons/export/applications/{}", drafter.user_id);
+    let (status, _) = put(&app, &drafter, &path, json!({"data": {"school": "Pitt"}})).await?;
+    assert_eq!(status, StatusCode::OK);
+
+    let (status, csv) = export(&app, &manager, "export", json!({"fields": ["school"]})).await?;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        csv,
+        "\u{feff}\"Name\",\"Email\",\"Status\",\"School\"\r\n\
+         \"hacker\",\"hacker@example.com\",\"pending\",\"'=CMU\"\r\n"
+    );
+    let (_, csv) = export(&app, &manager, "export", json!({"status": "accepted"})).await?;
+    assert_eq!(csv, "\u{feff}\"Name\",\"Email\",\"Status\"\r\n");
+    let exports = scalar(
+        &app,
+        &format!(
+            "SELECT count(*) AS value FROM audit_event WHERE action='accessed'
+                AND hackathon_id='{id}' AND actor_user_id='{}'",
+            manager.user_id
+        ),
+    )
+    .await?;
+    assert_eq!(exports, 2);
+
+    for (session, body, expected) in [
+        (&staff, json!({}), StatusCode::FORBIDDEN),
+        (&hacker, json!({}), StatusCode::FORBIDDEN),
+        (
+            &manager,
+            json!({"fields": ["shirt"]}),
+            StatusCode::UNPROCESSABLE_ENTITY,
+        ),
+        (
+            &manager,
+            json!({"fields": ["resume"]}),
+            StatusCode::UNPROCESSABLE_ENTITY,
+        ),
+        (
+            &manager,
+            json!({"fields": ["school", "school"]}),
+            StatusCode::UNPROCESSABLE_ENTITY,
+        ),
+        (
+            &manager,
+            json!({"status": "maybe"}),
+            StatusCode::UNPROCESSABLE_ENTITY,
+        ),
+    ] {
+        let (status, _) = export(&app, session, "export", body.clone()).await?;
+        assert_eq!(status, expected, "{body}");
+    }
+    app.close().await
+}

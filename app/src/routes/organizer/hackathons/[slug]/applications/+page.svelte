@@ -5,6 +5,7 @@
   import type { components } from "$lib/api/schema";
 
   type Application = components["schemas"]["Application"];
+  type Field = components["schemas"]["Field"];
 
   const statuses = ["pending", "accepted", "waitlisted", "rejected"];
 
@@ -49,6 +50,57 @@
     void goto(url, { replaceState: true, keepFocus: true, noScroll: true });
   }
 
+  // Questions organizers can add to the CSV. Name, email and status are always included.
+  let questions = $state<Field[]>([]);
+  let chosen = $state<string[]>([]);
+  let exporting = $state(false);
+  let exportError = $state<string | null>(null);
+
+  $effect(() => {
+    chosen = [];
+    void api
+      .GET("/api/hackathons/{slug}", { params: { path: { slug } } })
+      .then(({ data }) => {
+        if (data) questions = (data.settings.application_schema.fields ?? []).filter((field) => field.type !== "file");
+        else exportError = "Couldn't load the form questions. Reload to add answers to the export.";
+      })
+      .catch(() => {
+        exportError = "Couldn't reach the server to load the form questions.";
+      });
+  });
+
+  async function exportCsv() {
+    exporting = true;
+    exportError = null;
+
+    try {
+      const { data, error, response } = await api.POST("/api/hackathons/{slug}/applications/export", {
+        params: { path: { slug } },
+        body: { fields: questions.map((field) => field.id).filter((id) => chosen.includes(id)), status: status || null },
+        parseAs: "blob",
+      });
+
+      if (data) {
+        const link = document.createElement("a");
+        link.href = URL.createObjectURL(data);
+        link.download = `${slug}-applications.csv`;
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(link.href));
+      } else if (response.status === 422) {
+        exportError = "The form changed since this page loaded. Reload and try again.";
+      } else {
+        exportError =
+          response.status === 403
+            ? "Only application managers and admins can export applications."
+            : (error?.message ?? "Couldn't export. Try again.");
+      }
+    } catch {
+      exportError = "Couldn't reach the server. Check your connection and try again.";
+    } finally {
+      exporting = false;
+    }
+  }
+
   const formatTime = (iso: string) =>
     new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 </script>
@@ -64,6 +116,21 @@
     {/each}
   </select>
 </label>
+
+<details class="export">
+  <summary>Export CSV</summary>
+  <p>Includes name, email and status{status ? ` for ${status} applications` : ""}. Add answers:</p>
+  {#each questions as question (question.id)}
+    <label class="check">
+      <input type="checkbox" value={question.id} bind:group={chosen} />
+      {question.label}
+    </label>
+  {/each}
+  {#if exportError}<p role="alert">{exportError}</p>{/if}
+  <button type="button" disabled={exporting} onclick={exportCsv}>
+    {exporting ? "Exporting..." : "Download CSV"}
+  </button>
+</details>
 
 {#if failure}
   <p role="alert">{failure}</p>
@@ -114,6 +181,35 @@
     background: var(--surface);
     color: var(--text);
     font: inherit;
+  }
+
+  .export {
+    margin: 0 0 1.5rem;
+    padding: 1rem 1.5rem;
+    border-radius: var(--radius-lg);
+    background: var(--card);
+  }
+
+  summary {
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .export button {
+    margin-top: 1rem;
+  }
+
+  .check {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    font-weight: 400;
+  }
+
+  .check input {
+    width: auto;
+    min-height: 0;
+    margin: 0;
   }
 
   .table {

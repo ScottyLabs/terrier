@@ -12,8 +12,9 @@ use axum::{
 };
 use sea_orm::{
     ActiveEnum, ActiveModelTrait, ColumnTrait, DatabaseTransaction, DbBackend, EntityTrait,
-    FromQueryResult, QueryFilter, QueryOrder, QuerySelect, Select, Set, Statement, TryInsertResult,
-    entity::prelude::DateTimeWithTimeZone, sea_query::Expr,
+    FromQueryResult, JoinType, QueryFilter, QueryOrder, QuerySelect, RelationTrait, Select,
+    SelectTwo, Set, Statement, TryInsertResult, entity::prelude::DateTimeWithTimeZone,
+    sea_query::Expr,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -187,6 +188,14 @@ pub(crate) fn applications_in(
             .filter(application::Column::Status.eq(db_enum::ApplicationStatus::Accepted))
             .filter(application::Column::AttendanceStatus.eq(db_enum::AttendanceStatus::Confirmed)),
     }
+}
+
+pub(crate) fn with_applicant(
+    query: Select<application::Entity>,
+) -> SelectTwo<application::Entity, user::Entity> {
+    query
+        .join(JoinType::InnerJoin, application::Relation::User1.def())
+        .select_also(user::Entity)
 }
 
 #[utoipa::path(get, path = "/api/hackathons/{slug}/applications", tag = "applications",

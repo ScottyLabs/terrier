@@ -225,6 +225,28 @@ impl Policy<AppState> for DecideApplication {
     }
 }
 
+/// Application managers and hackathon admins may export the hackathon's submitted applications.
+pub struct ExportApplications;
+
+impl Policy<AppState> for ExportApplications {
+    type Output = hackathon::Model;
+    type Error = ApiError;
+
+    async fn check(parts: &mut Parts, state: &AppState) -> Result<Self::Output, Self::Error> {
+        let user = CurrentUser::from_request_parts(parts, state).await?;
+        let Path(slug) = Path::<String>::from_request_parts(parts, state)
+            .await
+            .map_err(|_error| ApiError::BadRequest("Invalid hackathon.".into()))?;
+        let hackathon = active_hackathon(&state.db, &slug).await?;
+        if organizer_access(&state.db, user.user().id, hackathon.id).await?
+            != Some(ApplicationAccess::Manager)
+        {
+            return Err(ApiError::Forbidden);
+        }
+        Ok(hackathon)
+    }
+}
+
 pub struct ListApplications;
 
 impl Policy<AppState> for ListApplications {
