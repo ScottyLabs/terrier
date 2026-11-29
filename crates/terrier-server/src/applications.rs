@@ -8,7 +8,7 @@ use axum::{
         Query, State,
         rejection::{JsonRejection, QueryRejection},
     },
-    routing::{get, post},
+    routing::{get, patch, post},
 };
 use sea_orm::{
     ActiveEnum, ActiveModelTrait, ColumnTrait, DatabaseTransaction, DbBackend, EntityTrait,
@@ -26,7 +26,8 @@ use crate::{
     auth::{
         current_user::CurrentUser,
         policy::{
-            Applicant, ApplicationAccess, Auth, ListApplications, OwnApplication, ReadApplication,
+            Applicant, ApplicationAccess, Auth, DecideApplication, Decider, ListApplications,
+            OwnApplication, ReadApplication,
         },
     },
     entities::{
@@ -48,7 +49,8 @@ use crate::{
     list_applications,
     read_application,
     save_application,
-    withdraw_application
+    withdraw_application,
+    decide_application
 ))]
 pub struct ApplicationsApiDoc;
 
@@ -62,6 +64,10 @@ pub fn routes() -> Router<AppState> {
         .route(
             "/hackathons/{slug}/applications/{user_id}/withdraw",
             post(withdraw_application),
+        )
+        .route(
+            "/hackathons/{slug}/applications/{user_id}/status",
+            patch(decide_application),
         )
 }
 
@@ -608,4 +614,181 @@ pub(crate) async fn open_hackathon(
         form,
         now: stored.now,
     })
+}
+
+/// An application manager's decision on a submitted application.
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+struct Decision {
+    /// `accepted`, `rejected` or `waitlisted`.
+    status: String,
+    /// The application `version` this decision is based on.
+    version: i32,
+    /// Why the decision changed. Required to change an accepted or rejected application.
+    #[serde(default)]
+    reason: Option<String>,
+}
+
+const MAX_REASON_CHARS: usize = 1000;
+
+#[utoipa::path(patch, path = "/api/hackathons/{slug}/applications/{user_id}/status", tag = "applications",
+    params(("slug" = String, Path, description = "Hackathon slug"),
+        ("user_id" = String, Path, description = "Applicant's Terrier user UUID")),
+    request_body = Decision,
+    responses((status = 200, body = Application),
+        (status = 400, body = crate::error::ErrorResponse),
+        (status = 401, body = crate::error::ErrorResponse),
+        (status = 403, body = crate::error::ErrorResponse),
+        (status = 404, body = crate::error::ErrorResponse),
+        (status = 409, body = crate::error::ErrorResponse),
+        (status = 422, body = crate::error::ErrorResponse),
+        (status = 500, body = crate::error::ErrorResponse)))]
+async fn decide_application(
+    auth: Auth<DecideApplication>,
+    audit: Audit,
+    input: Result<Json<Decision>, JsonRejection>,
+) -> Result<Json<Application>, ApiError> {
+    let Json(input) =
+        input.map_err(|_error| ApiError::BadRequest("Invalid JSON request.".into()))?;
+    let status = db_enum::ApplicationStatus::try_from_value(&input.status)
+        .ok()
+        .filter(|status| {
+            matches!(
+                status,
+                db_enum::ApplicationStatus::Accepted
+                    | db_enum::ApplicationStatus::Rejected
+                    | db_enum::ApplicationStatus::Waitlisted
+            )
+        })
+        .ok_or_else(|| {
+            ApiError::Validation(BTreeMap::from([(
+                "status".into(),
+                "Choose accepted, rejected or waitlisted.".into(),
+            )]))
+        })?;
+    let reason = input
+        .reason
+        .as_deref()
+        .map(str::trim)
+        .filter(|reason| !reason.is_empty())
+        .map(str::to_owned);
+    if reason
+        .as_ref()
+        .is_some_and(|reason| reason.chars().count() > MAX_REASON_CHARS)
+    {
+        return Err(ApiError::Validation(BTreeMap::from([(
+            "reason".into(),
+            format!("Use at most {MAX_REASON_CHARS} characters."),
+        )])));
+    }
+    let decider = auth.data;
+    let scope = Scope::Hackathon(decider.hackathon_id);
+    let recorded = reason.clone();
+    let (saved, applicant) = audit
+        .write(scope, reason.as_deref(), |db| {
+            Box::pin(async move {
+                let saved = decide(db, &decider, status, input.version, recorded).await?;
+                let applicant = user::Entity::find_by_id(saved.user_id)
+                    .one(db)
+                    .await?
+                    .ok_or_else(|| missing_applicant(saved.user_id))?;
+                Ok((saved, applicant))
+            })
+        })
+        .await?;
+    Ok(Json(Application::view(
+        saved,
+        &applicant,
+        ApplicationAccess::Manager,
+    )?))
+}
+
+#[derive(FromQueryResult)]
+struct ConfirmationRules {
+    now: DateTimeWithTimeZone,
+    confirmation_deadline: Option<DateTimeWithTimeZone>,
+    /// The deadline for an offer made now, when the hackathon gives a number of days.
+    window_deadline: Option<DateTimeWithTimeZone>,
+}
+
+const DECISION_STALE: &str =
+    "This application changed since you opened it. Reload it to see the latest decision.";
+
+async fn decide(
+    db: &DatabaseTransaction,
+    decider: &Decider,
+    status: db_enum::ApplicationStatus,
+    version: i32,
+    reason: Option<String>,
+) -> Result<application::Model, ApiError> {
+    use db_enum::{ApplicationStatus, AttendanceStatus};
+
+    let current = applications_in(decider.hackathon_id, ApplicationAccess::Manager)
+        .filter(application::Column::UserId.eq(decider.applicant_id))
+        .lock_exclusive()
+        .one(db)
+        .await?
+        .ok_or(ApiError::NotFound)?;
+    if current.version != version {
+        return Err(ApiError::Stale(DECISION_STALE.into()));
+    }
+    if current.status == Some(ApplicationStatus::Withdrawn) {
+        return Err(ApiError::Conflict(
+            "This applicant withdrew their application, so it can't be decided.".into(),
+        ));
+    }
+    if current.status.as_ref() == Some(&status) {
+        return Ok(current);
+    }
+    if matches!(
+        current.status,
+        Some(ApplicationStatus::Accepted | ApplicationStatus::Rejected)
+    ) && reason.is_none()
+    {
+        return Err(ApiError::Validation(BTreeMap::from([(
+            "reason".into(),
+            "Give a reason for changing this decision.".into(),
+        )])));
+    }
+    if current.attendance_status == Some(AttendanceStatus::Confirmed) {
+        return Err(ApiError::Conflict(
+            "This applicant already confirmed attendance, so the decision can't change.".into(),
+        ));
+    }
+
+    let rules = hackathon::Entity::find_by_id(decider.hackathon_id)
+        .select_only()
+        .column(hackathon::Column::ConfirmationDeadline)
+        .expr_as(Expr::cust("clock_timestamp()"), "now")
+        .expr_as(
+            Expr::cust("clock_timestamp() + make_interval(days => confirmation_window_days)"),
+            "window_deadline",
+        )
+        .into_model::<ConfirmationRules>()
+        .one(db)
+        .await?
+        .ok_or(ApiError::NotFound)?;
+    let mut change = application::ActiveModel::from(current.clone());
+    if status == ApplicationStatus::Accepted {
+        if rules
+            .confirmation_deadline
+            .is_some_and(|deadline| deadline <= rules.now)
+        {
+            return Err(ApiError::Conflict(
+                "The confirmation deadline in settings has passed. Change it before accepting applicants."
+                    .into(),
+            ));
+        }
+        change.attendance_status = Set(Some(AttendanceStatus::Pending));
+        change.confirmation_deadline = Set(rules.confirmation_deadline.or(rules.window_deadline));
+    } else {
+        change.attendance_status = Set(None);
+        change.confirmation_deadline = Set(None);
+    }
+    change.status = Set(Some(status));
+    change.decided_by = Set(Some(decider.decider_id));
+    change.decided_at = Set(Some(rules.now));
+    change.decision_reason = Set(reason);
+    change.reviewed_audit_id = Set(current.submitted_audit_id);
+    Ok(change.update(db).await?)
 }

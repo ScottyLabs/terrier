@@ -191,6 +191,40 @@ async fn application_target(
     })
 }
 
+pub struct Decider {
+    pub hackathon_id: Uuid,
+    pub applicant_id: Uuid,
+    pub decider_id: Uuid,
+}
+
+/// Application managers and hackathon admins may decide other users' applications.
+pub struct DecideApplication;
+
+impl Policy<AppState> for DecideApplication {
+    type Output = Decider;
+    type Error = ApiError;
+
+    async fn check(parts: &mut Parts, state: &AppState) -> Result<Self::Output, Self::Error> {
+        let user = CurrentUser::from_request_parts(parts, state).await?;
+        let Path((slug, applicant_id)) = Path::<(String, Uuid)>::from_request_parts(parts, state)
+            .await
+            .map_err(|_error| ApiError::BadRequest("Invalid user ID.".into()))?;
+        let hackathon = active_hackathon(&state.db, &slug).await?;
+        let decider_id = user.user().id;
+        if decider_id == applicant_id
+            || organizer_access(&state.db, decider_id, hackathon.id).await?
+                != Some(ApplicationAccess::Manager)
+        {
+            return Err(ApiError::Forbidden);
+        }
+        Ok(Decider {
+            hackathon_id: hackathon.id,
+            applicant_id,
+            decider_id,
+        })
+    }
+}
+
 pub struct ListApplications;
 
 impl Policy<AppState> for ListApplications {

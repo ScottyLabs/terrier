@@ -1072,3 +1072,252 @@ async fn sign_in_values_replace_linked_answers() -> anyhow::Result<()> {
     );
     app.close().await
 }
+
+/// Submits an application for `session` and returns its current version.
+async fn submitted(app: &TestApp, session: &TestSession, slug: &str) -> anyhow::Result<Value> {
+    let path = format!("/api/hackathons/{slug}/applications/{}", session.user_id);
+    let (status, body) = put(
+        app,
+        session,
+        &path,
+        json!({"data": {"school": "CMU"}, "submit": true}),
+    )
+    .await?;
+    assert_eq!(status, StatusCode::OK);
+    Ok(body["version"].clone())
+}
+
+async fn decide(
+    app: &TestApp,
+    session: &TestSession,
+    slug: &str,
+    applicant: Uuid,
+    body: Value,
+) -> anyhow::Result<(StatusCode, Value)> {
+    let path = format!("/api/hackathons/{slug}/applications/{applicant}/status");
+    send(app, Some(session), Method::PATCH, &path, Some(body)).await
+}
+
+#[tokio::test]
+async fn managers_decide_and_explain_reversals() -> anyhow::Result<()> {
+    let app = TestApp::new().await?;
+    let manager = app.login("manager").await?;
+    let admin = app.login("admin").await?;
+    let staff = app.login("staff").await?;
+    let hacker = app.login("hacker").await?;
+    let drafter = app.login("drafter").await?;
+    let id = hackathon(&app, "decide", "1 day").await?;
+    organizer(&app, id, manager.user_id, "'application_management'").await?;
+    organizer(&app, id, admin.user_id, "'hackathon_admin'").await?;
+    organizer(&app, id, staff.user_id, "").await?;
+    let version = submitted(&app, &hacker, "decide").await?;
+    let path = format!("/api/hackathons/decide/applications/{}", drafter.user_id);
+    let (status, _) = put(&app, &drafter, &path, json!({"data": {}})).await?;
+    assert_eq!(status, StatusCode::OK);
+
+    let waitlist = json!({"status": "waitlisted", "version": version});
+    for (session, applicant, body, expected) in [
+        (
+            &staff,
+            hacker.user_id,
+            waitlist.clone(),
+            StatusCode::FORBIDDEN,
+        ),
+        (
+            &hacker,
+            hacker.user_id,
+            waitlist.clone(),
+            StatusCode::FORBIDDEN,
+        ),
+        (
+            &manager,
+            drafter.user_id,
+            json!({"status": "accepted", "version": 1}),
+            StatusCode::NOT_FOUND,
+        ),
+        (
+            &manager,
+            hacker.user_id,
+            json!({"status": "pending", "version": version}),
+            StatusCode::UNPROCESSABLE_ENTITY,
+        ),
+        (
+            &manager,
+            hacker.user_id,
+            json!({"status": "waitlisted", "version": 0}),
+            StatusCode::CONFLICT,
+        ),
+    ] {
+        let (status, _) = decide(&app, session, "decide", applicant, body.clone()).await?;
+        assert_eq!(status, expected, "{body}");
+    }
+
+    let (status, waitlisted) = decide(&app, &manager, "decide", hacker.user_id, waitlist).await?;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(waitlisted["status"], "waitlisted");
+    assert_eq!(waitlisted["attendance_status"], Value::Null);
+
+    let (status, accepted) = decide(
+        &app,
+        &manager,
+        "decide",
+        hacker.user_id,
+        json!({"status": "accepted", "version": waitlisted["version"]}),
+    )
+    .await?;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(accepted["attendance_status"], "pending");
+    assert_eq!(accepted["confirmation_deadline"], Value::Null);
+
+    let reject = json!({"status": "rejected", "version": accepted["version"], "reason": "  "});
+    let (status, error) = decide(&app, &manager, "decide", hacker.user_id, reject).await?;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(error["fields"].get("reason").is_some(), "{error}");
+    let (status, rejected) = decide(
+        &app,
+        &manager,
+        "decide",
+        hacker.user_id,
+        json!({"status": "rejected", "version": accepted["version"], "reason": "Duplicate account"}),
+    )
+    .await?;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(rejected["attendance_status"], Value::Null);
+    let recorded = scalar(
+        &app,
+        &format!(
+            "SELECT count(*) AS value FROM application WHERE user_id='{}'
+                AND decided_by='{}' AND decision_reason='Duplicate account'
+                AND reviewed_audit_id=submitted_audit_id",
+            hacker.user_id, manager.user_id
+        ),
+    )
+    .await?;
+    assert_eq!(recorded, 1);
+
+    let (status, reaccepted) = decide(
+        &app,
+        &admin,
+        "decide",
+        hacker.user_id,
+        json!({"status": "accepted", "version": rejected["version"], "reason": "Appeal approved"}),
+    )
+    .await?;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(reaccepted["status"], "accepted");
+    app.close().await
+}
+
+#[tokio::test]
+async fn acceptance_sets_the_configured_confirmation_deadline() -> anyhow::Result<()> {
+    let app = TestApp::new().await?;
+    let manager = app.login("manager").await?;
+    let rolling = app.login("rolling").await?;
+    let fixed = app.login("fixed").await?;
+    let late = app.login("late").await?;
+    let confirmed = app.login("confirmed").await?;
+    let id = hackathon(&app, "confirm", "1 day").await?;
+    organizer(&app, id, manager.user_id, "'application_management'").await?;
+    attendee(&app, id, confirmed.user_id, false, json!({})).await?;
+    let set = |sql: &str| {
+        fixture(
+            &app,
+            Scope::HackathonExclusive(id),
+            format!("UPDATE hackathon SET {sql} WHERE id='{id}'"),
+        )
+    };
+    let accept = |version: &Value| json!({"status": "accepted", "version": version});
+
+    set("confirmation_window_days=7").await?;
+    let version = submitted(&app, &rolling, "confirm").await?;
+    let (status, _) = decide(&app, &manager, "confirm", rolling.user_id, accept(&version)).await?;
+    assert_eq!(status, StatusCode::OK);
+    let in_window = scalar(
+        &app,
+        &format!(
+            "SELECT count(*) AS value FROM application WHERE user_id='{}'
+                AND confirmation_deadline BETWEEN decided_at + interval '7 days' - interval '1 minute'
+                AND decided_at + interval '7 days' + interval '1 minute'",
+            rolling.user_id
+        ),
+    )
+    .await?;
+    assert_eq!(in_window, 1);
+
+    set("confirmation_window_days=NULL, confirmation_deadline=clock_timestamp()+interval '2 days'")
+        .await?;
+    let version = submitted(&app, &fixed, "confirm").await?;
+    let (status, _) = decide(&app, &manager, "confirm", fixed.user_id, accept(&version)).await?;
+    assert_eq!(status, StatusCode::OK);
+    let matches = scalar(
+        &app,
+        &format!(
+            "SELECT count(*) AS value FROM application a JOIN hackathon h ON h.id=a.hackathon_id
+                WHERE a.user_id='{}' AND a.confirmation_deadline=h.confirmation_deadline",
+            fixed.user_id
+        ),
+    )
+    .await?;
+    assert_eq!(matches, 1);
+
+    let version = submitted(&app, &late, "confirm").await?;
+    set("confirmation_deadline=clock_timestamp()-interval '1 hour'").await?;
+    let (status, _) = decide(&app, &manager, "confirm", late.user_id, accept(&version)).await?;
+    assert_eq!(status, StatusCode::CONFLICT);
+
+    let path = format!("/api/hackathons/confirm/applications/{}", confirmed.user_id);
+    let (_, current) = get(&app, Some(&manager), &path).await?;
+    let (status, _) = decide(
+        &app,
+        &manager,
+        "confirm",
+        confirmed.user_id,
+        json!({"status": "rejected", "version": current["version"], "reason": "Capacity"}),
+    )
+    .await?;
+    assert_eq!(status, StatusCode::CONFLICT);
+    app.close().await
+}
+
+#[tokio::test]
+async fn withdrawn_applications_cannot_be_decided() -> anyhow::Result<()> {
+    let app = TestApp::new().await?;
+    let manager = app.login("manager").await?;
+    let hacker = app.login("hacker").await?;
+    let id = hackathon(&app, "withdrawn", "1 day").await?;
+    organizer(&app, id, manager.user_id, "'application_management'").await?;
+    let version = submitted(&app, &hacker, "withdrawn").await?;
+
+    let (status, error) = decide(
+        &app,
+        &manager,
+        "withdrawn",
+        hacker.user_id,
+        json!({"status": "withdrawn", "version": version}),
+    )
+    .await?;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(error["fields"].get("status").is_some(), "{error}");
+
+    let path = format!(
+        "/api/hackathons/withdrawn/applications/{}/withdraw",
+        hacker.user_id
+    );
+    let body = json!({"version": version});
+    let (status, withdrawn) = send(&app, Some(&hacker), Method::POST, &path, Some(body)).await?;
+    assert_eq!(status, StatusCode::OK);
+
+    for decision in ["accepted", "waitlisted", "rejected"] {
+        let (status, error) = decide(
+            &app,
+            &manager,
+            "withdrawn",
+            hacker.user_id,
+            json!({"status": decision, "version": withdrawn["version"]}),
+        )
+        .await?;
+        assert_eq!(status, StatusCode::CONFLICT, "{decision}");
+        assert_eq!(error["code"], "conflict", "{decision}");
+    }
+    app.close().await
+}
