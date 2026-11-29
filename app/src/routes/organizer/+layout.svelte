@@ -13,6 +13,7 @@
     { label: "Overview", href: `${base}/`, exact: true },
     { label: "Settings", href: `${base}/settings/`, exact: false },
     { label: "Application form", href: `${base}/form/`, exact: false },
+    { label: "Applications", href: `${base}/applications/`, exact: false },
   ]);
 
   function isActive(href: string, exact: boolean) {
