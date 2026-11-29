@@ -210,7 +210,9 @@ async fn applicant_saves_a_draft_then_submits_once() -> anyhow::Result<()> {
 
     let (status, read) = get(&app, Some(&hacker), &path).await?;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(read, autosaved);
+    let mut expected = autosaved;
+    expected["submitted_form_schema"] = serde_json::from_str(FORM)?;
+    assert_eq!(read, expected);
     app.close().await
 }
 
@@ -523,6 +525,49 @@ async fn set_form(app: &TestApp, hackathon: Uuid, form: Value) -> anyhow::Result
         format!("UPDATE hackathon SET application_schema='{form}' WHERE id='{hackathon}'"),
     )
     .await
+}
+
+#[tokio::test]
+async fn reviewer_gets_the_submitted_form_after_edits() -> anyhow::Result<()> {
+    let app = TestApp::new().await?;
+    let hacker = app.login("hacker").await?;
+    let reviewer = app.login("reviewer").await?;
+    let id = hackathon(&app, "tartanhacks", "1 day").await?;
+    organizer(&app, id, reviewer.user_id, "'application_management'").await?;
+    let path = format!(
+        "/api/hackathons/tartanhacks/applications/{}",
+        hacker.user_id
+    );
+
+    let original = json!({"fields": [
+        {"id": "school", "label": "School", "type": "single_choice", "required": true,
+         "options": [{"id": "cmu", "label": "Carnegie Mellon University"}]}
+    ]});
+    set_form(&app, id, original.clone()).await?;
+    let answers = json!({"school": "cmu"});
+    let (status, draft) = put(&app, &hacker, &path, json!({"data": answers})).await?;
+    assert_eq!(status, StatusCode::OK, "{draft}");
+    let (status, detail) = get(&app, Some(&hacker), &path).await?;
+    assert_eq!(status, StatusCode::OK, "{detail}");
+    assert_eq!(detail.get("submitted_form_schema"), Some(&Value::Null));
+
+    let (status, submitted) = put(
+        &app,
+        &hacker,
+        &path,
+        json!({"data": answers, "submit": true, "version": draft["version"]}),
+    )
+    .await?;
+    assert_eq!(status, StatusCode::OK, "{submitted}");
+    set_form(&app, id, serde_json::from_str(FORM)?).await?;
+
+    let (status, detail) = get(&app, Some(&reviewer), &path).await?;
+    assert_eq!(status, StatusCode::OK, "{detail}");
+    assert_eq!(detail["data"], answers);
+    assert_eq!(detail["submitted_form_schema"], original);
+    assert!(detail.get("draft_data").is_none());
+
+    app.close().await
 }
 
 fn error_fields(error: &Value) -> BTreeSet<String> {

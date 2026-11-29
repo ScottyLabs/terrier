@@ -277,6 +277,9 @@ export interface components {
        */
       version: number;
     };
+    ApplicationDetail: components["schemas"]["Application"] & {
+      submitted_form_schema?: components["schemas"]["Form"] | null;
+    };
     ApplicationList: {
       applications: components["schemas"]["Application"][];
     };
@@ -396,7 +399,7 @@ export interface components {
       /**
        * Format: int32
        * @description The application `version` these answers are based on. Omit it to create the application.
-       *     A save based on an older version fails with `stale` unless it changes nothing.
+       *     A save based on an older version fails with `stale_revision` unless it changes nothing.
        */
       version?: number | null;
     };
@@ -867,7 +870,7 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          "application/json": components["schemas"]["Application"];
+          "application/json": components["schemas"]["ApplicationDetail"];
         };
       };
       400: {

@@ -27,7 +27,7 @@ use crate::{
         Applicant, ApplicationAccess, Auth, ListApplications, OwnApplication, ReadApplication,
     },
     entities::{
-        application, hackathon,
+        application, audit_event, hackathon,
         sea_orm_active_enums::{self as db_enum, HackathonRole},
         user_hackathon_role,
     },
@@ -91,6 +91,14 @@ impl Application {
             version: model.version,
         })
     }
+}
+
+#[derive(Serialize, ToSchema)]
+struct ApplicationDetail {
+    #[serde(flatten)]
+    application: Application,
+    /// Form at the latest submission, or null while the application is a draft.
+    submitted_form_schema: Option<Form>,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -173,7 +181,7 @@ async fn list_applications(
 #[utoipa::path(get, path = "/api/hackathons/{slug}/applications/{user_id}", tag = "applications",
     params(("slug" = String, Path, description = "Hackathon slug"),
         ("user_id" = String, Path, description = "Applicant's Terrier user UUID")),
-    responses((status = 200, body = Application),
+    responses((status = 200, body = ApplicationDetail),
         (status = 400, body = crate::error::ErrorResponse),
         (status = 401, body = crate::error::ErrorResponse),
         (status = 403, body = crate::error::ErrorResponse),
@@ -182,14 +190,39 @@ async fn list_applications(
 async fn read_application(
     auth: Auth<ReadApplication>,
     State(state): State<AppState>,
-) -> Result<Json<Application>, ApiError> {
+) -> Result<Json<ApplicationDetail>, ApiError> {
     let target = auth.data;
     let model = applications_in(target.hackathon_id, target.access)
         .filter(application::Column::UserId.eq(target.applicant_id))
         .one(&state.db)
         .await?
         .ok_or(ApiError::NotFound)?;
-    Ok(Json(Application::view(model, target.access)?))
+    let submitted_form_schema = if let Some(id) = model.submitted_audit_id {
+        let snapshot = audit_event::Entity::find_by_id(id)
+            .select_only()
+            .column(audit_event::Column::AfterData)
+            .into_tuple::<Option<Value>>()
+            .one(&state.db)
+            .await?
+            .flatten();
+        let schema = snapshot
+            .as_ref()
+            .and_then(|snapshot| snapshot.get("form_schema"))
+            .with_context(|| format!("submission audit event {id} is missing its form schema"))
+            .map_err(ApiError::Internal)?;
+        Some(
+            serde_json::from_value(schema.clone())
+                .with_context(|| format!("submission audit event {id} has an invalid form schema"))
+                .map_err(ApiError::Internal)?,
+        )
+    } else {
+        None
+    };
+
+    Ok(Json(ApplicationDetail {
+        application: Application::view(model, target.access)?,
+        submitted_form_schema,
+    }))
 }
 
 #[utoipa::path(put, path = "/api/hackathons/{slug}/applications/{user_id}", tag = "applications",
