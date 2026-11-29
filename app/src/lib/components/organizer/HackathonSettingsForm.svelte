@@ -2,10 +2,6 @@
   import { untrack } from "svelte";
   import { toLocalInput, fromLocalInput, browserTimeZone } from "$lib/datetime";
   import type { components } from "$lib/api/schema";
-  import FormEditor from "./FormEditor.svelte";
-  import { normalizeFileFields, validateForm } from "./form-editor";
-  import FormRenderer from "$lib/forms/FormRenderer.svelte";
-  import type { Answers } from "$lib/forms/types";
 
   type Settings = components["schemas"]["Settings"];
 
@@ -21,15 +17,6 @@
   // Copy the starting values once; the edit page remounts this form via {#key} after saves/reloads.
   let form = $state(untrack(() => ({
     ...initial,
-
-    application_schema: structuredClone(
-      $state.snapshot(initial.application_schema)
-    ),
-    file_fields: normalizeFileFields(
-      initial.application_schema,
-      initial.file_fields
-    ),
-
     application_deadline: toLocalInput(initial.application_deadline),
     team_formation_deadline: toLocalInput(initial.team_formation_deadline),
     submission_deadline: toLocalInput(initial.submission_deadline),
@@ -37,16 +24,6 @@
 
   let errors = $state<Record<string, string>>({});
   let saving = $state(false);
-  let showPreview = $state(false);
-  let previewAnswers = $state<Answers>({});
-
-  function togglePreview() {
-    showPreview = !showPreview;
-
-    if (showPreview) {
-      previewAnswers = {};
-    }
-  }
 
   function validate() {
     const e: Record<string, string> = {};
@@ -75,10 +52,6 @@
     else if (new Date(a) > new Date(t) || new Date(t) > new Date(s))
       e.deadlines = "Set the application, team formation, and submission deadlines in order.";
 
-    if (validateForm(form.application_schema, form.file_fields).length > 0) {
-      e.application_schema = "Fix the errors in the application form.";
-    }
-
     return e;
   }
 
@@ -95,6 +68,7 @@
         application_deadline: fromLocalInput(form.application_deadline),
         team_formation_deadline: fromLocalInput(form.team_formation_deadline),
         submission_deadline: fromLocalInput(form.submission_deadline),
+        application_schema: initial.application_schema,
       }, slug);
 
       errors = result ?? {};
@@ -174,45 +148,6 @@
     {#if errors.deadlines || errors.application_deadline}<p>{errors.deadlines ?? errors.application_deadline}</p>{/if}
   </fieldset>
 
-  <section>
-    <FormEditor
-      bind:schema={form.application_schema}
-      bind:fileFields={form.file_fields}
-    />
-
-    {#if errors.application_schema}
-      <p role="alert">{errors.application_schema}</p>
-    {/if}
-  </section>
-
   {#if errors.form}<p role="alert">{errors.form}</p>{/if}
   <button type="submit" disabled={saving}>{saving ? "Saving..." : mode === "create" ? "Create" : "Save"}</button>
 </form>
-
-<button type="button" onclick={togglePreview}>
-    {showPreview ? "Hide preview" : "Preview application form"}
-</button>
-
-{#if showPreview}
-  <section>
-    <h2>Application Form Preview</h2>
-
-    <p>
-      This is how applicants will see your application form.
-      Preview answers will not be saved.
-    </p>
-
-    <FormRenderer
-      form={form.application_schema}
-      bind:answers={previewAnswers}
-      fileRules={form.file_fields}
-    />
-
-    <button
-      type="button"
-      onclick={() => previewAnswers = {}}
-    >
-      Reset preview
-    </button>
-  </section>
-{/if}
