@@ -68,6 +68,136 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/hackathons": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post: operations["create"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/hackathons/{slug}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations["read"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch: operations["update"];
+    trace?: never;
+  };
+  "/api/hackathons/{slug}/applications": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations["list_applications"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/hackathons/{slug}/applications/{user_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations["read_application"];
+    put: operations["save_application"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/hackathons/{slug}/applications/{user_id}/files": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Stores a file for the caller's application. Put the returned ID in the field's answer to use it. */
+    post: operations["upload_file"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/hackathons/{slug}/applications/{user_id}/files/{file_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Sends a stored application file to its owner or, once submitted, to application managers. */
+    get: operations["download_file"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/hackathons/{slug}/organizers": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post: operations["create_organizer"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/hackathons/{slug}/organizers/{user_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch: operations["update_organizer"];
+    trace?: never;
+  };
   "/api/hackathons/{slug}/teams": {
     parameters: {
       query?: never;
@@ -100,6 +230,22 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/hackathons/{slug}/teams/{team_id}/members/{user_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch: operations["remove_team_member"];
+    trace?: never;
+  };
   "/api/hackathons/{slug}/tracks/{track_id}/judges/{judge_id}/assignments": {
     parameters: {
       query?: never;
@@ -108,6 +254,22 @@ export interface paths {
       cookie?: never;
     };
     get: operations["list_judge_assignments"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/hackathons/{slug}/users": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations["directory"];
     put?: never;
     post?: never;
     delete?: never;
@@ -145,13 +307,43 @@ export interface paths {
     delete?: never;
     options?: never;
     head?: never;
-    patch?: never;
+    patch: operations["update_profile"];
     trace?: never;
   };
 }
 export type webhooks = Record<string, never>;
 export interface components {
   schemas: {
+    /** @description One answer. `null`, empty text and empty lists count as unanswered. */
+    Answer: string | number | boolean | string[] | null;
+    Application: {
+      /** @description `pending`, `confirmed`, `declined`, `expired` or `revoked`; `null` until accepted. */
+      attendance_status?: string | null;
+      confirmation_deadline?: string | null;
+      /** @description The latest submitted revision, keyed by question `id`. Empty until the first submission. */
+      data: {
+        [key: string]: components["schemas"]["Answer"];
+      };
+      /** @description The applicant's saved working copy. Returned only to the applicant. */
+      draft_data?: {
+        [key: string]: components["schemas"]["Answer"];
+      } | null;
+      /** @description Uploaded files. Application managers see only files used by a submitted revision. */
+      files: components["schemas"]["FileInfo"][];
+      id: string;
+      /** @description `pending`, `accepted`, `rejected` or `waitlisted`; `null` while still a draft. */
+      status?: string | null;
+      submitted_at?: string | null;
+      user_id: string;
+      /**
+       * Format: int32
+       * @description Changes with every update. Send it back with the next save.
+       */
+      version: number;
+    };
+    ApplicationList: {
+      applications: components["schemas"]["Application"][];
+    };
     AssignedProject: {
       data?: unknown;
       id: string;
@@ -161,6 +353,23 @@ export interface components {
       csrf_token?: string | null;
       user?: components["schemas"]["UserProfile"] | null;
     };
+    CreateHackathon: {
+      settings: components["schemas"]["Settings"];
+      slug: string;
+    };
+    CreateOrganizer: {
+      capabilities: components["schemas"]["OrganizerCapability"][];
+      user_id: string;
+    };
+    Directory: {
+      users: components["schemas"]["DirectoryEntry"][];
+    };
+    DirectoryEntry: {
+      display_name: string;
+      /** @description The participant's answers for the hackathon's published directory fields only. */
+      profile: Record<string, never>;
+      user_id: string;
+    };
     /** @description Error response body. Omits empty field errors. */
     ErrorResponse: {
       code: string;
@@ -168,6 +377,71 @@ export interface components {
         [key: string]: string;
       };
       message: string;
+    };
+    Field: {
+      /**
+       * @description Stable answer key: lowercase letters, digits and underscores, starting with a letter.
+       *     Keep it when renaming or reordering the question.
+       */
+      id: string;
+      label: string;
+      /** @description Choices for `single_choice` and `multi_choice`; omitted for other types. */
+      options?: components["schemas"]["FieldOption"][];
+      /** @description Submitting requires an answer. A required checkbox must be checked. */
+      required: boolean;
+      type: components["schemas"]["FieldType"];
+    };
+    FieldOption: {
+      /** @description Stable answer value, with the same rules as a field `id` */
+      id: string;
+      label: string;
+    };
+    /** @enum {string} */
+    FieldType:
+      | "text"
+      | "long_text"
+      | "email"
+      | "url"
+      | "number"
+      | "integer"
+      | "single_choice"
+      | "multi_choice"
+      | "checkbox"
+      | "file";
+    /** @description Upload rules for one application file field. */
+    FileField: {
+      /**
+       * Format: int64
+       * @description Largest accepted file size in bytes.
+       */
+      max_bytes?: number;
+      /** @description Accepted MIME types, checked against the file contents. `*\/*` accepts any file. */
+      types?: string[];
+    };
+    /** @description An uploaded application file. */
+    FileInfo: {
+      content_type: string;
+      /** @description The file field this upload belongs to. */
+      field: string;
+      filename: string;
+      id: string;
+      /** Format: int64 */
+      size: number;
+      /** @description Whether a submitted revision uses this file. */
+      submitted: boolean;
+      uploaded_at: string;
+    };
+    /** @description A hackathon's application form. Answers are keyed by field `id`. */
+    Form: {
+      /** @description Questions in display order. Older hackathons store `{}`, which is a form with no fields. */
+      fields?: components["schemas"]["Field"][];
+    };
+    Hackathon: {
+      is_active: boolean;
+      settings: components["schemas"]["Settings"];
+      slug: string;
+      /** Format: int32 */
+      version: number;
     };
     JudgeAssignment: {
       created_at: string;
@@ -190,14 +464,60 @@ export interface components {
       page_size: number;
       teams: components["schemas"]["TeamSummary"][];
     };
+    /** @enum {string} */
+    OrganizerCapability:
+      | "application_management"
+      | "judging_management"
+      | "sponsorship_management"
+      | "hackathon_admin";
     Profile: {
       display_name: string;
       email: string;
       id: string;
     };
+    RemoveTeamMemberInput: {
+      is_active: boolean;
+    };
     RestrictedTeamDetails: {
       latest_submission?: components["schemas"]["SubmittedProject"] | null;
       members: components["schemas"]["TeamMemberSummary"][];
+    };
+    /** @description An applicant's draft save or submission. */
+    SaveApplication: {
+      /** @description Answers to the hackathon's application form, keyed by question `id`. */
+      data: {
+        [key: string]: components["schemas"]["Answer"];
+      };
+      /** @description `true` submits `data` as the next revision; `false` only saves the working copy. */
+      submit?: boolean;
+      /**
+       * Format: int32
+       * @description The application `version` these answers are based on. Omit it to create the application.
+       *     A save based on an older version fails with `stale_revision` unless it changes nothing.
+       */
+      version?: number | null;
+    };
+    Settings: {
+      /** Format: date-time */
+      application_deadline: string;
+      /** @description The application form. See `Form` for the format. */
+      application_schema: components["schemas"]["Form"];
+      contact_email: string;
+      description: string;
+      /** @description Upload rules keyed by application field. Omitted fields default to PDFs up to 5 MB. */
+      file_fields?: {
+        [key: string]: components["schemas"]["FileField"];
+      };
+      location: string;
+      /** Format: int32 */
+      max_participants: number;
+      /** Format: int32 */
+      max_team_size: number;
+      name: string;
+      /** Format: date-time */
+      submission_deadline: string;
+      /** Format: date-time */
+      team_formation_deadline: string;
     };
     SubmittedProject: {
       data: unknown;
@@ -223,6 +543,24 @@ export interface components {
       id: string;
       name: string;
     };
+    UpdateHackathon: {
+      is_active?: boolean | null;
+      settings?: components["schemas"]["Settings"] | null;
+      /** Format: int32 */
+      version: number;
+    };
+    UpdateOrganizer: {
+      is_active: boolean;
+    };
+    /** @description Omitted fields are left unchanged. Email comes from the identity provider. */
+    UpdateProfile: {
+      display_name?: string | null;
+    };
+    /** @description A multipart form with one `file` part. */
+    Upload: {
+      /** Format: binary */
+      file: string;
+    };
     UserProfile: {
       display_name: string;
       email: string;
@@ -240,8 +578,10 @@ export interface operations {
   callback: {
     parameters: {
       query: {
-        code: string;
+        code?: string;
         state: string;
+        error?: string;
+        iss?: string;
       };
       header?: never;
       path?: never;
@@ -363,6 +703,694 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["AuthStatus"];
+        };
+      };
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  create: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CreateHackathon"];
+      };
+    };
+    responses: {
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Hackathon"];
+        };
+      };
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  read: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        slug: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Hackathon"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  update: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        slug: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["UpdateHackathon"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Hackathon"];
+        };
+      };
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  list_applications: {
+    parameters: {
+      query?: {
+        /** @description Only applications with this status: `pending`, `accepted`, `rejected` or `waitlisted`. */
+        status?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Hackathon slug */
+        slug: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ApplicationList"];
+        };
+      };
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  read_application: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Hackathon slug */
+        slug: string;
+        /** @description Applicant's Terrier user UUID */
+        user_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Application"];
+        };
+      };
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  save_application: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Hackathon slug */
+        slug: string;
+        /** @description The signed-in user's Terrier UUID */
+        user_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SaveApplication"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Application"];
+        };
+      };
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  upload_file: {
+    parameters: {
+      query: {
+        /** @description A key from the hackathon's `file_fields` settings. */
+        field: string;
+      };
+      header?: never;
+      path: {
+        /** @description Hackathon slug */
+        slug: string;
+        /** @description The signed-in user's Terrier UUID */
+        user_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "multipart/form-data": components["schemas"]["Upload"];
+      };
+    };
+    responses: {
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["FileInfo"];
+        };
+      };
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  download_file: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Hackathon slug */
+        slug: string;
+        /** @description Applicant's Terrier user UUID */
+        user_id: string;
+        /** @description File ID returned by the upload */
+        file_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The file contents */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/octet-stream": unknown;
+        };
+      };
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  create_organizer: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Hackathon slug */
+        slug: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CreateOrganizer"];
+      };
+    };
+    responses: {
+      /** @description Organizer created */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  update_organizer: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Hackathon slug */
+        slug: string;
+        /** @description Organizer user UUID */
+        user_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["UpdateOrganizer"];
+      };
+    };
+    responses: {
+      /** @description Organizer deactivated */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
         };
       };
       500: {
@@ -506,6 +1534,75 @@ export interface operations {
       };
     };
   };
+  remove_team_member: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Hackathon slug */
+        slug: string;
+        /** @description Team UUID */
+        team_id: string;
+        /** @description User to remove; use your own ID to leave */
+        user_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["RemoveTeamMemberInput"];
+      };
+    };
+    responses: {
+      /** @description Membership removed */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
   list_judge_assignments: {
     parameters: {
       query?: never;
@@ -528,6 +1625,68 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["JudgeAssignmentsResponse"];
+        };
+      };
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  directory: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Hackathon slug */
+        slug: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Directory"];
         };
       };
       400: {
@@ -628,6 +1787,72 @@ export interface operations {
         };
       };
       403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  update_profile: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Terrier user UUID */
+        user_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["UpdateProfile"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Profile"];
+        };
+      };
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      422: {
         headers: {
           [name: string]: unknown;
         };

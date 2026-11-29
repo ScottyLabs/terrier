@@ -1,0 +1,111 @@
+# Applications
+
+Applications are scoped to a hackathon and addressed by the applicant's Terrier user ID. Applicants save drafts and submit them with one route. Organizers read and list applications, limited by their capabilities. Confirmed attendees can browse a participant directory. See the [policy reference](../reference/policies.md) for the exact rules.
+
+## Apply in the browser
+
+Applicants open `/apply/?hackathon=<slug>`, for example `/apply/?hackathon=tartanhacks`. The page asks them to sign in if needed and returns them to the form afterwards. It then:
+
+- shows the hackathon's form and restores any saved draft
+- saves answers automatically shortly after each change, showing "Saving...", "All changes saved", or "Not saved" with a **Try again** button; answers stay on the page when a save fails
+- uploads a file as soon as it is chosen, after checking it against the question's accepted types and size, and shows the attached file's name as a download link
+- submits with **Submit application**, or **Submit changes** once submitted, and shows each problem beside its question until that answer changes
+- shows the status: not started, draft, submitted, accepted (with the attendance confirmation deadline), waitlisted or not accepted
+- becomes read-only once the application is decided or the deadline passes, showing the submitted answers that reviewers see
+
+When the page reloads saved answers, it also reloads the form and deadline, so questions or deadlines that organizers changed meanwhile appear without losing typed answers.
+
+If the application is open in two tabs, each tab keeps the other's saved changes. When both changed the same question, the tab saving later keeps its own answer and says so. Switching back to a tab loads changes saved elsewhere.
+
+If the applicant is signed out while editing, the page keeps their answers in the browser tab and restores them after they sign in again. Answers to questions that organizers later remove are kept but not shown. If the applicant changes an answer to a question that was removed after the page loaded, the page loads the updated form, keeps the saved answer, and says that the question was removed.
+
+## Save or submit your application
+
+Get your ID and CSRF token from `GET /api/auth/status`, then send your answers as a JSON object:
+
+```ts
+const { data, error } = await api.PUT("/api/hackathons/{slug}/applications/{user_id}", {
+  params: { path: { slug: "tartanhacks", user_id: userId } },
+  body: { data: answers, submit: false, version: application?.version },
+  headers: { "x-csrf-token": csrfToken },
+});
+```
+
+- `submit: false` saves `data` as your working copy (`draft_data`). The submitted revision is unchanged.
+- `submit: true` makes `data` the submitted revision and sets `status` to `pending`.
+- `version` is the `version` of the application your answers are based on. Omit it for the first save. Every change, including a file upload, increases the version, so send the one from your latest response.
+- Repeating a save that changes nothing succeeds with any version and does not create another revision, so a retry after a lost response is safe.
+
+Answers are checked against the hackathon's [application form](hackathon-setup.md#application-form-format), read from `settings.application_schema` of `GET /api/hackathons/{slug}`. Every answer must match its question's type. A draft may leave questions blank; `null`, empty text and empty lists count as blank, while `false` and `0` are answers. Submitting also requires every required question.
+
+Organizers can edit the form after people start applying. Keep answers to removed questions unchanged in `data`; they are saved and submitted with the rest, but a new or changed answer to a question that is not on the form is rejected. A draft may also keep an unchanged answer that no longer fits an edited question, such as a removed option, but submitting requires a valid answer.
+
+The first save also adds you to the hackathon as a hacker. Saves are accepted until the application deadline while `status` is `null` (draft) or `pending`.
+
+| Status / code | Caller action |
+| -- | -- |
+| 400 / `bad_request` | Send a JSON body with only `data`, `submit` and `version`. |
+| 403 / `forbidden` | Use your own user ID and include the CSRF token. Your role in this hackathon may be deactivated. |
+| 404 / `not_found` | The hackathon does not exist or is inactive. |
+| 409 / `conflict` | Show `message`: the deadline passed, or the application was decided or deactivated. These take priority over answer errors. |
+| 409 / `stale_revision` | The application changed since the `version` you sent, for example in another tab. Read it again, reapply your changes, and save with the new version. Nothing is saved. |
+| 422 / `validation_failed` | Show each message beside its question. Keys are `data.<field id>`, such as `data.school`; `fields.data` means the answers were not an object. A file answer must be an ID returned by an upload to that field. Nothing is saved. |
+| 500 / `internal_error` | The hackathon's stored form is invalid. Contact the organizers. |
+
+## Upload files
+
+Each hackathon lists its file fields in `settings.file_fields`, for example a `resume` field that accepts PDFs up to 5 MB. Save your application once, then upload each file as multipart form data with a `file` part:
+
+```ts
+const form = new FormData();
+form.append("file", resumeFile);
+const response = await fetch(
+  `/api/hackathons/${slug}/applications/${userId}/files?field=resume`,
+  { method: "POST", body: form, headers: { "x-csrf-token": csrfToken } },
+);
+const file = await response.json();
+```
+
+The response has the file `id`, `filename`, `content_type`, `size` and `uploaded_at`. Put the `id` in your answers under the same field name, such as `{"resume": file.id}`, and save or submit as usual. To replace a file, upload a new one and save its ID. Files used by a submitted revision are kept, so a submitted revision always points to the file it was submitted with. Other files are deleted once they are 24 hours old unless your saved or draft answers use them, so save the ID soon after uploading.
+
+The server checks the file's contents, not its name, against the accepted types, and rejects PDFs with scripts, forms or password protection. Uploads follow the same deadline and edit rules as saves.
+
+| Status / code | Caller action |
+| -- | -- |
+| 400 / `bad_request` | Send `field` in the query and the file as `multipart/form-data`, or retry an upload that took over 20 seconds with a smaller file or faster connection. |
+| 409 / `conflict` | Save the application first, or show `message`: the deadline passed, the application was decided or deactivated, or it already has 10 files not used by a submission. |
+| 422 / `validation_failed` | `fields.field`: the hackathon has no such file field. `fields.file`: the file is missing, empty, too large, not an accepted type, unreadable, or a PDF with scripts, forms or password protection. |
+
+## Download files
+
+`GET /api/hackathons/{slug}/applications/{user_id}/files/{file_id}` returns the file as a download. Applications list their files in `files`. The applicant can download all of their uploads. Application managers and admins can download files used by a submitted revision; other files return 404. Other organizers get 403.
+
+## Read an application
+
+`GET /api/hackathons/{slug}/applications/{user_id}` returns one application. What you see depends on who you are:
+
+| Caller | Sees |
+| -- | -- |
+| The applicant | Their application, including drafts and `draft_data` |
+| Application manager or admin | Submitted applications; never drafts |
+| Other organizers | Accepted applications with confirmed attendance only |
+
+An application outside your view returns 404. `status` is `null` for a draft. `files` lists uploads you may download, with `submitted` set once a submitted revision uses the file. Timestamps are RFC 3339 strings.
+
+## List applications
+
+Organizers list a hackathon's applications with `GET /api/hackathons/{slug}/applications`, filtered by the same visibility rules:
+
+```ts
+const { data } = await api.GET("/api/hackathons/{slug}/applications", {
+  params: { path: { slug: "tartanhacks" }, query: { status: "pending" } },
+});
+```
+
+The optional `status` filter narrows the list. Results are ordered by submission time. Users without organizer access in that hackathon get 403.
+
+## Browse the participant directory
+
+`GET /api/hackathons/{slug}/users` lists hackers who opted into the directory. Each entry has `user_id`, `display_name` and `profile`. `profile` holds only the fields named in the hackathon's `directory_fields`. Confirmed attendees and organizers of the hackathon may read it; others get 403.
+
+See [Authentication](authentication.md), [API errors](../reference/api-errors.md), and [Frontend development](frontend.md) for shared behavior.

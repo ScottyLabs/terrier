@@ -1,3 +1,8 @@
+#![expect(
+    clippy::tests_outside_test_module,
+    reason = "Cargo compiles this integration test target only as a test"
+)]
+
 use std::collections::BTreeSet;
 
 use anyhow::{Context, ensure};
@@ -67,7 +72,7 @@ async fn concurrent_startups_apply_migrations_once() -> anyhow::Result<()> {
         Migrator::get_applied_migrations(&database.state.db)
             .await?
             .len()
-            == 4
+            == Migrator::migrations().len()
     );
     AppState::connect(database.options.clone())
         .await?

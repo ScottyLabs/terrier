@@ -5,9 +5,9 @@ use std::{
 };
 
 use anyhow::Context;
-use axum::{Json, Router, routing::get};
+use axum::{Extension, Json, Router, routing::get};
 use terrier_server::auth::{config::AuthConfig, middleware::application_routes, oidc, session};
-use terrier_server::state::AppState;
+use terrier_server::{state::AppState, storage::Storage};
 use tokio::net::TcpListener;
 use tower_http::trace::TraceLayer;
 use utoipa::OpenApi;
@@ -82,33 +82,45 @@ pub async fn run() -> anyhow::Result<()> {
     let database_url = std::env::var("DATABASE_URL").context("DATABASE_URL must be set")?;
     let config = Arc::new(AuthConfig::from_env()?);
     let valkey_url = std::env::var("VALKEY_URL").context("VALKEY_URL must be set")?;
+    let storage = Storage::from_env()?;
+    storage.check().await?;
     let state = AppState::connect(database_url).await?;
-    let sessions = session::connect(&valkey_url).await?;
+    let (sessions, locks) = session::connect(&valkey_url).await?;
     let client = oidc::client(&config).await?;
     let metadata_client = client.clone();
     let (routes, application_api) = terrier_server::routes::routes();
     let application = application_routes(routes, state.clone(), config.clone(), client.clone());
     let auth = oidc::routes(config.clone(), client, state.clone())
-        .nest("/api", application)
+        .nest(
+            "/api",
+            application.merge(terrier_server::hackathons::public_routes()),
+        )
         .layer(session::layer(sessions, config.secure_cookies()))
+        .layer(axum::middleware::from_fn_with_state(
+            locks,
+            session::lock::serialize::<fred::prelude::Pool>,
+        ))
         .layer(axum::middleware::from_fn(session::error_response));
 
+    let db = state.db.clone();
     let app = router(assets.as_deref(), auth, application_api)
         .with_state(state)
+        .layer(Extension(storage.clone()))
         .layer(TraceLayer::new_for_http().make_span_with(|request: &axum::http::Request<_>| {
             tracing::info_span!("request", method = %request.method(), path = request.uri().path())
         }));
 
     tracing::info!("listening on {addr}");
     let listener = TcpListener::bind(&addr).await?;
-    let metadata_refresh = tokio::spawn(oidc::refresh_metadata(
-        metadata_client,
-        axum_oidc::openidconnect::IssuerUrl::new(config.issuer.to_string())?,
+    let metadata_refresh = tokio::spawn(oidc::refresh_metadata(metadata_client));
+    let upload_cleanup = tokio::spawn(terrier_server::files::remove_unused_uploads_hourly(
+        db, storage,
     ));
     let result = axum::serve(listener, app)
         .with_graceful_shutdown(terrier_common::shutdown_signal())
         .await;
     metadata_refresh.abort();
+    upload_cleanup.abort();
     result?;
 
     Ok(())
@@ -139,7 +151,7 @@ mod tests {
             fixtures.join("missing"),
             Path::new("").into(),
         ] {
-            assert!(super::static_assets(Some(invalid.into_os_string())).is_err());
+            super::static_assets(Some(invalid.into_os_string())).expect_err("invalid asset path");
         }
     }
 

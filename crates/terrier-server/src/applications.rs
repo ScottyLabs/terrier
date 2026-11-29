@@ -1,0 +1,446 @@
+use std::collections::BTreeMap;
+
+use anyhow::Context;
+
+use axum::{
+    Json, Router,
+    extract::{
+        Query, State,
+        rejection::{JsonRejection, QueryRejection},
+    },
+    routing::get,
+};
+use sea_orm::{
+    ActiveEnum, ActiveModelTrait, ColumnTrait, DatabaseTransaction, DbBackend, EntityTrait,
+    FromQueryResult, QueryFilter, QueryOrder, QuerySelect, Select, Set, Statement, TryInsertResult,
+    entity::prelude::DateTimeWithTimeZone, sea_query::Expr,
+};
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+use utoipa::{IntoParams, OpenApi, ToSchema};
+use uuid::Uuid;
+
+use crate::{
+    audit::{Audit, Scope},
+    audited,
+    auth::policy::{
+        Applicant, ApplicationAccess, Auth, ListApplications, OwnApplication, ReadApplication,
+    },
+    entities::{
+        application, hackathon,
+        sea_orm_active_enums::{self as db_enum, HackathonRole},
+        user_hackathon_role,
+    },
+    error::ApiError,
+    files::{
+        Attachment, FileFields, FileInfo, mark_submitted, parse_file_fields, referenced_files,
+        visible_files,
+    },
+    forms::{Answer, Form},
+    state::AppState,
+};
+
+#[derive(OpenApi)]
+#[openapi(paths(list_applications, read_application, save_application))]
+pub struct ApplicationsApiDoc;
+
+pub fn routes() -> Router<AppState> {
+    Router::new()
+        .route("/hackathons/{slug}/applications", get(list_applications))
+        .route(
+            "/hackathons/{slug}/applications/{user_id}",
+            get(read_application).put(save_application),
+        )
+}
+
+#[derive(Serialize, ToSchema)]
+struct Application {
+    id: String,
+    user_id: String,
+    /// `pending`, `accepted`, `rejected` or `waitlisted`; `null` while still a draft.
+    status: Option<String>,
+    /// The latest submitted revision, keyed by question `id`. Empty until the first submission.
+    #[schema(value_type = BTreeMap<String, Answer>)]
+    data: Value,
+    /// The applicant's saved working copy. Returned only to the applicant.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = Option<BTreeMap<String, Answer>>)]
+    draft_data: Option<Value>,
+    /// Changes with every update. Send it back with the next save.
+    version: i32,
+    submitted_at: Option<String>,
+    /// `pending`, `confirmed`, `declined`, `expired` or `revoked`; `null` until accepted.
+    attendance_status: Option<String>,
+    confirmation_deadline: Option<String>,
+    /// Uploaded files. Application managers see only files used by a submitted revision.
+    files: Vec<FileInfo>,
+}
+
+impl Application {
+    fn view(model: application::Model, access: ApplicationAccess) -> Result<Self, ApiError> {
+        Ok(Self {
+            files: visible_files(&model, access)?,
+            id: model.id.to_string(),
+            user_id: model.user_id.to_string(),
+            status: model.status.map(|status| status.to_value()),
+            data: model.data,
+            draft_data: (access == ApplicationAccess::Owner).then_some(model.draft_data),
+            submitted_at: model.submitted_at.map(|at| at.to_rfc3339()),
+            attendance_status: model.attendance_status.map(|status| status.to_value()),
+            confirmation_deadline: model.confirmation_deadline.map(|at| at.to_rfc3339()),
+            version: model.version,
+        })
+    }
+}
+
+#[derive(Serialize, ToSchema)]
+struct ApplicationList {
+    applications: Vec<Application>,
+}
+
+#[derive(Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+struct ApplicationFilter {
+    /// Only applications with this status: `pending`, `accepted`, `rejected` or `waitlisted`.
+    status: Option<String>,
+}
+
+/// An applicant's draft save or submission.
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+struct SaveApplication {
+    /// Answers to the hackathon's application form, keyed by question `id`.
+    #[schema(value_type = BTreeMap<String, Answer>)]
+    data: Value,
+    /// `true` submits `data` as the next revision; `false` only saves the working copy.
+    #[serde(default)]
+    submit: bool,
+    /// The application `version` these answers are based on. Omit it to create the application.
+    /// A save based on an older version fails with `stale_revision` unless it changes nothing.
+    #[serde(default)]
+    version: Option<i32>,
+}
+
+pub(crate) fn applications_in(
+    hackathon_id: Uuid,
+    access: ApplicationAccess,
+) -> Select<application::Entity> {
+    let query = application::Entity::find()
+        .filter(application::Column::HackathonId.eq(hackathon_id))
+        .filter(application::Column::IsActive.eq(true));
+    match access {
+        ApplicationAccess::Owner => query,
+        ApplicationAccess::Manager => query.filter(application::Column::Status.is_not_null()),
+        ApplicationAccess::Organizer => query
+            .filter(application::Column::Status.eq(db_enum::ApplicationStatus::Accepted))
+            .filter(application::Column::AttendanceStatus.eq(db_enum::AttendanceStatus::Confirmed)),
+    }
+}
+
+#[utoipa::path(get, path = "/api/hackathons/{slug}/applications", tag = "applications",
+    params(("slug" = String, Path, description = "Hackathon slug"), ApplicationFilter),
+    responses((status = 200, body = ApplicationList),
+        (status = 400, body = crate::error::ErrorResponse),
+        (status = 401, body = crate::error::ErrorResponse),
+        (status = 403, body = crate::error::ErrorResponse),
+        (status = 404, body = crate::error::ErrorResponse),
+        (status = 500, body = crate::error::ErrorResponse)))]
+async fn list_applications(
+    auth: Auth<ListApplications>,
+    State(state): State<AppState>,
+    filter: Result<Query<ApplicationFilter>, QueryRejection>,
+) -> Result<Json<ApplicationList>, ApiError> {
+    let Query(filter) =
+        filter.map_err(|_error| ApiError::BadRequest("Invalid application filter.".into()))?;
+    let (hackathon_id, access) = auth.data;
+    let mut query = applications_in(hackathon_id, access);
+    if let Some(status) = filter.status {
+        let status = db_enum::ApplicationStatus::try_from_value(&status)
+            .map_err(|_error| ApiError::BadRequest("Unknown application status.".into()))?;
+        query = query.filter(application::Column::Status.eq(status));
+    }
+    let applications = query
+        .order_by_asc(application::Column::SubmittedAt)
+        .order_by_asc(application::Column::Id)
+        .all(&state.db)
+        .await?
+        .into_iter()
+        .map(|model| Application::view(model, access))
+        .collect::<Result<_, _>>()?;
+    Ok(Json(ApplicationList { applications }))
+}
+
+#[utoipa::path(get, path = "/api/hackathons/{slug}/applications/{user_id}", tag = "applications",
+    params(("slug" = String, Path, description = "Hackathon slug"),
+        ("user_id" = String, Path, description = "Applicant's Terrier user UUID")),
+    responses((status = 200, body = Application),
+        (status = 400, body = crate::error::ErrorResponse),
+        (status = 401, body = crate::error::ErrorResponse),
+        (status = 403, body = crate::error::ErrorResponse),
+        (status = 404, body = crate::error::ErrorResponse),
+        (status = 500, body = crate::error::ErrorResponse)))]
+async fn read_application(
+    auth: Auth<ReadApplication>,
+    State(state): State<AppState>,
+) -> Result<Json<Application>, ApiError> {
+    let target = auth.data;
+    let model = applications_in(target.hackathon_id, target.access)
+        .filter(application::Column::UserId.eq(target.applicant_id))
+        .one(&state.db)
+        .await?
+        .ok_or(ApiError::NotFound)?;
+    Ok(Json(Application::view(model, target.access)?))
+}
+
+#[utoipa::path(put, path = "/api/hackathons/{slug}/applications/{user_id}", tag = "applications",
+    params(("slug" = String, Path, description = "Hackathon slug"),
+        ("user_id" = String, Path, description = "The signed-in user's Terrier UUID")),
+    request_body = SaveApplication,
+    responses((status = 200, body = Application),
+        (status = 400, body = crate::error::ErrorResponse),
+        (status = 401, body = crate::error::ErrorResponse),
+        (status = 403, body = crate::error::ErrorResponse),
+        (status = 404, body = crate::error::ErrorResponse),
+        (status = 409, body = crate::error::ErrorResponse),
+        (status = 422, body = crate::error::ErrorResponse),
+        (status = 500, body = crate::error::ErrorResponse)))]
+async fn save_application(
+    auth: Auth<OwnApplication>,
+    audit: Audit,
+    input: Result<Json<SaveApplication>, JsonRejection>,
+) -> Result<Json<Application>, ApiError> {
+    let Json(input) =
+        input.map_err(|_error| ApiError::BadRequest("Invalid JSON request.".into()))?;
+    let Value::Object(answers) = input.data else {
+        return Err(ApiError::Validation(BTreeMap::from([(
+            "data".into(),
+            "Application data must be a JSON object.".into(),
+        )])));
+    };
+    let applicant = auth.data;
+    let scope = if applicant.has_role {
+        Scope::Hackathon(applicant.hackathon_id)
+    } else {
+        Scope::HackathonExclusive(applicant.hackathon_id)
+    };
+    let saved = audited!(audit, scope, |db| {
+        write_application(db, &applicant, answers, input.submit, input.version).await
+    })
+    .await?;
+    Ok(Json(Application::view(saved, ApplicationAccess::Owner)?))
+}
+
+pub(crate) fn statement(sql: &str, values: impl IntoIterator<Item = sea_orm::Value>) -> Statement {
+    Statement::from_sql_and_values(DbBackend::Postgres, sql, values)
+}
+
+const STALE: &str =
+    "This application was changed in another tab or window. Reload it to see the latest answers.";
+
+/// Whether saving `answers` creates a submitted revision.
+fn is_new_revision(
+    current: &application::Model,
+    answers: &Map<String, Value>,
+    submit: bool,
+) -> bool {
+    submit && (current.status.is_none() || current.data.as_object() != Some(answers))
+}
+
+async fn write_application(
+    db: &DatabaseTransaction,
+    applicant: &Applicant,
+    answers: Map<String, Value>,
+    submit: bool,
+    version: Option<i32>,
+) -> Result<application::Model, ApiError> {
+    let Applicant {
+        user_id,
+        hackathon_id,
+        has_role,
+    } = *applicant;
+    if !has_role {
+        user_hackathon_role::Entity::insert(user_hackathon_role::ActiveModel {
+            user_id: Set(user_id),
+            hackathon_id: Set(hackathon_id),
+            role: Set(HackathonRole::Hacker),
+            ..Default::default()
+        })
+        .on_conflict_do_nothing()
+        .exec(db)
+        .await?;
+    }
+    let role = user_hackathon_role::Entity::find_by_id((user_id, hackathon_id))
+        .one(db)
+        .await?
+        .ok_or_else(|| ApiError::Internal(anyhow::anyhow!("hackathon role is missing")))?;
+    if !role.is_active {
+        return Err(ApiError::Forbidden);
+    }
+    if role.role != HackathonRole::Hacker {
+        return Err(ApiError::Conflict(
+            "Your account has a different role in this hackathon.".into(),
+        ));
+    }
+
+    let existing = application::Entity::find()
+        .filter(application::Column::UserId.eq(user_id))
+        .filter(application::Column::HackathonId.eq(hackathon_id))
+        .lock_exclusive()
+        .one(db)
+        .await?;
+
+    let OpenHackathon {
+        file_fields,
+        form,
+        now,
+    } = open_hackathon(db, hackathon_id).await?;
+    if let Some(current) = &existing {
+        ensure_editable(current)?;
+        // Repeating a save, such as a retry after a lost response, succeeds without a new revision.
+        if !is_new_revision(current, &answers, submit)
+            && current.draft_data.as_object() == Some(&answers)
+        {
+            return Ok(current.clone());
+        }
+    }
+    if existing.as_ref().map(|current| current.version) != version {
+        return Err(ApiError::Stale(STALE.into()));
+    }
+
+    let no_answers = Map::new();
+    let stored = existing
+        .as_ref()
+        .and_then(|current| current.draft_data.as_object())
+        .unwrap_or(&no_answers);
+    let errors = form.check(&answers, stored, submit);
+    if !errors.is_empty() {
+        return Err(ApiError::Validation(
+            errors
+                .into_iter()
+                .map(|(field, message)| (format!("data.{field}"), message))
+                .collect(),
+        ));
+    }
+
+    let Some(current) = existing else {
+        // Uploads need an existing application, so a new one cannot reference files yet.
+        let data = Value::Object(answers);
+        referenced_files(&file_fields, &[], &data)?;
+        let created = application::Entity::insert(application::ActiveModel {
+            id: Set(Uuid::new_v4()),
+            user_id: Set(user_id),
+            hackathon_id: Set(hackathon_id),
+            status: Set(submit.then_some(db_enum::ApplicationStatus::Pending)),
+            data: Set(if submit {
+                data.clone()
+            } else {
+                Value::Object(Map::new())
+            }),
+            draft_data: Set(data),
+            submitted_at: Set(submit.then_some(now)),
+            ..Default::default()
+        })
+        .on_conflict_do_nothing_on([
+            application::Column::UserId,
+            application::Column::HackathonId,
+        ])
+        .exec_with_returning(db)
+        .await?;
+        return match created {
+            TryInsertResult::Inserted(model) => Ok(model),
+            TryInsertResult::Conflicted | TryInsertResult::Empty => {
+                Err(ApiError::Stale(STALE.into()))
+            }
+        };
+    };
+
+    let new_revision = is_new_revision(&current, &answers, submit);
+    let data = Value::Object(answers);
+    let mut attachments = Attachment::list(&current)?;
+    let referenced = referenced_files(&file_fields, &attachments, &data)?;
+    let mut change = application::ActiveModel::from(current);
+    if new_revision {
+        mark_submitted(&mut attachments, &referenced);
+        change.status = Set(Some(db_enum::ApplicationStatus::Pending));
+        change.data = Set(data.clone());
+        change.submitted_at = Set(Some(now));
+        change.attachments = Set(serde_json::to_value(&attachments)
+            .context("serialize attachments")
+            .map_err(ApiError::Internal)?);
+    }
+    change.draft_data = Set(data);
+    Ok(change.update(db).await?)
+}
+
+/// Rejects changes to deactivated or decided applications.
+pub(crate) fn ensure_editable(current: &application::Model) -> Result<(), ApiError> {
+    if !current.is_active {
+        return Err(ApiError::Conflict(
+            "This application was deactivated. Contact the organizers.".into(),
+        ));
+    }
+    if !matches!(
+        current.status,
+        None | Some(db_enum::ApplicationStatus::Pending)
+    ) {
+        return Err(ApiError::Conflict(
+            "This application can no longer be edited.".into(),
+        ));
+    }
+    Ok(())
+}
+
+/// The application rules of a hackathon that is accepting applications.
+pub(crate) struct OpenHackathon {
+    pub file_fields: FileFields,
+    pub form: Form,
+    /// The database time at which the deadline was checked.
+    pub now: DateTimeWithTimeZone,
+}
+
+#[derive(FromQueryResult)]
+struct StoredRules {
+    now: DateTimeWithTimeZone,
+    application_deadline: DateTimeWithTimeZone,
+    file_fields: Value,
+    application_schema: Value,
+}
+
+/// Returns the hackathon's application rules while applications are open.
+pub(crate) async fn open_hackathon(
+    db: &DatabaseTransaction,
+    hackathon_id: Uuid,
+) -> Result<OpenHackathon, ApiError> {
+    let stored = hackathon::Entity::find_by_id(hackathon_id)
+        .filter(hackathon::Column::IsActive.eq(true))
+        .select_only()
+        .column(hackathon::Column::ApplicationDeadline)
+        .column(hackathon::Column::FileFields)
+        .column(hackathon::Column::ApplicationSchema)
+        .expr_as(Expr::cust("clock_timestamp()"), "now")
+        .into_model::<StoredRules>()
+        .one(db)
+        .await?
+        .ok_or(ApiError::NotFound)?;
+    if stored.application_deadline <= stored.now {
+        return Err(ApiError::Conflict(
+            "The application deadline has passed.".into(),
+        ));
+    }
+    let invalid = |errors: BTreeMap<String, String>| {
+        ApiError::Internal(anyhow::anyhow!(
+            "hackathon {hackathon_id} has an invalid application form: {errors:?}"
+        ))
+    };
+    let form = Form::parse(&stored.application_schema).map_err(invalid)?;
+    let file_fields = parse_file_fields(stored.file_fields)?;
+    let errors = form.check_file_questions(&file_fields);
+    if !errors.is_empty() {
+        return Err(invalid(errors));
+    }
+    Ok(OpenHackathon {
+        file_fields,
+        form,
+        now: stored.now,
+    })
+}

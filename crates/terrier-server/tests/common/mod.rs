@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use anyhow::{Context, ensure};
 use axum::{
-    Router,
+    Extension, Router,
     body::{Body, to_bytes},
     http::{
         Request, StatusCode,
@@ -15,20 +15,30 @@ use axum::{
 use sea_orm::{ConnectOptions, ConnectionTrait, Database, DatabaseConnection};
 use serde_json::Value;
 use terrier_server::{
-    auth::{config::AuthConfig, middleware::application_routes, oidc, session, session::Claims},
+    auth::{
+        config::AuthConfig, middleware::application_routes, oidc, session,
+        session::lock::SessionLockStore,
+    },
+    error::ApiError,
     state::AppState,
+    storage::Storage,
 };
 use tower::ServiceExt;
 use tower_sessions::MemoryStore;
 use uuid::Uuid;
 
+mod locks;
 mod provider;
+pub mod storage;
 
 pub struct TestApp {
     pub db: DatabaseConnection,
     app: Router,
     provider: Arc<provider::Provider>,
     task: tokio::task::JoinHandle<()>,
+    pub _storage: Arc<storage::FakeS3>,
+    pub _bucket: Storage,
+    storage_task: tokio::task::JoinHandle<()>,
     admin: DatabaseConnection,
     schema: String,
 }
@@ -52,6 +62,7 @@ impl TestSession {
 impl Drop for TestApp {
     fn drop(&mut self) {
         self.task.abort();
+        self.storage_task.abort();
     }
 }
 
@@ -67,13 +78,14 @@ impl TestApp {
         options.set_schema_search_path(&schema);
         let state = AppState::connect(options).await?;
         let (provider, task) = provider::Provider::start().await;
+        let (storage_url, storage, storage_task) = storage::FakeS3::start().await;
         let config = Arc::new(AuthConfig {
             app_url: "https://terrier.example/".parse()?,
             issuer: provider.url.parse()?,
-            relay_url: "https://relay.example/callback".parse()?,
+            relay_url: Some("https://relay.example/callback".parse()?),
             client_id: "terrier".into(),
             client_secret: provider::CLIENT_SECRET.into(),
-            instance_admin_subjects: Default::default(),
+            instance_admin_subjects: ["instance-admin".into()].into(),
         });
         let client = oidc::client(&config).await?;
         let application = application_routes(
@@ -83,15 +95,33 @@ impl TestApp {
             client.clone(),
         );
         let app = oidc::routes(config, client, state.clone())
-            .nest("/api", application)
+            .nest(
+                "/api",
+                application.merge(terrier_server::hackathons::public_routes()),
+            )
             .layer(session::layer(MemoryStore::default(), true))
+            .layer(middleware::from_fn_with_state(
+                locks::MemoryLocks::default(),
+                session::lock::serialize::<locks::MemoryLocks>,
+            ))
             .layer(middleware::from_fn(session::error_response))
             .with_state(state.clone());
+        let bucket = Storage::new(
+            &storage_url,
+            "garage".into(),
+            "test-key".into(),
+            "test-secret".into(),
+            storage::BUCKET.into(),
+        );
+        let app = app.layer(Extension(bucket.clone()));
         Ok(Self {
             db: state.db,
             app,
             provider,
             task,
+            _storage: storage,
+            _bucket: bucket,
+            storage_task,
             admin,
             schema,
         })
@@ -118,6 +148,7 @@ impl TestApp {
             let mut exchange = self.provider.exchange.lock().unwrap();
             exchange.nonce = query["nonce"].clone();
             exchange.challenge = query["code_challenge"].clone();
+            exchange.redirect_uri = query["redirect_uri"].clone();
             exchange.overrides.insert("sub".into(), subject.into());
             exchange
                 .overrides

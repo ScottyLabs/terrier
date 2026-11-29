@@ -119,7 +119,7 @@ async fn list_judge_assignments(
             let payload = row.after_data.ok_or_else(invalid_snapshot)?;
 
             let snapshot: ProjectSnapshot =
-                serde_json::from_value(payload).map_err(|_| invalid_snapshot())?;
+                serde_json::from_value(payload).map_err(|_error| invalid_snapshot())?;
 
             snapshots.insert(row.id, snapshot);
         }
