@@ -32,27 +32,29 @@
   const anyType = $derived(rules?.types?.includes("*/*") ?? false);
   const accept = $derived(anyType ? undefined : rules?.types?.join(","));
   const fileHint = $derived(rules ? describeRules(rules) : null);
-  const text = $derived(typeof value === "string" ? value : "");
+  const text = $derived(value?.constructor === String ? String(value) : "");
   const chosen = $derived(Array.isArray(value) ? value : []);
+
   const attached = $derived(
-    field.type === "file" && typeof value === "string" && value
-      ? (files[value] ?? null)
+    field.type === "file" && text
+      ? (files[text] ?? null)
       : null,
   );
 
   let uploading = $state(false);
   let uploadError = $state<string | null>(null);
 
-  function megabytes(bytes: number): string {
+  function megabytes(bytes: number) {
     return `${Math.round(bytes / 104_857.6) / 10} MB`;
   }
 
-  function describeRules(fileRules: FileRules): string {
+  function describeRules(fileRules: FileRules) {
     const kinds = anyType
       ? "Any file type"
       : (fileRules.types ?? [])
         .map((kind) => kind.split("/").at(-1)?.toUpperCase() ?? kind)
         .join(", ");
+
     return fileRules.max_bytes === undefined
       ? `${kinds}.`
       : `${kinds}, up to ${megabytes(fileRules.max_bytes)}.`;
@@ -60,16 +62,21 @@
 
   async function chooseFile(input: HTMLInputElement) {
     const file = input.files?.[0];
+
     if (!file || !upload) {
       return;
     }
+
     if (rules?.max_bytes !== undefined && file.size > rules.max_bytes) {
       uploadError = `Choose a file up to ${megabytes(rules.max_bytes)}.`;
       input.value = "";
+
       return;
     }
+
     uploading = true;
     uploadError = null;
+
     try {
       value = await upload(field, file);
     } catch (failure) {
@@ -88,7 +95,7 @@
     value = checked ? [...kept, option] : kept;
   }
 
-  function readNumber(input: HTMLInputElement): number | null {
+  function readNumber(input: HTMLInputElement) {
     return input.value === "" ? null : input.valueAsNumber;
   }
 </script>

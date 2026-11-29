@@ -7,19 +7,23 @@ export type Session = {
 };
 
 /** Returns the signed-in session, or `null` when nobody is signed in. */
-export async function loadSession(): Promise<Session | null> {
+export async function loadSession() {
   const { data, error } = await api.GET("/api/auth/status");
+
   if (error) {
     throw new Error(error.message);
   }
-  if (!data.user || typeof data.csrf_token !== "string") {
+
+  if (!data.user || data.csrf_token === null || data.csrf_token === undefined) {
     return null;
   }
+
   return { user: data.user, csrfToken: data.csrf_token };
 }
 
 /** Sign-in link that returns to the current page afterwards. */
-export function loginUrl(): string {
+export function loginUrl() {
   const here = `${location.pathname}${location.search}`;
+
   return `/api/auth/login?return_to=${encodeURIComponent(here)}`;
 }
