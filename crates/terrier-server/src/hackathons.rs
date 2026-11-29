@@ -40,6 +40,8 @@ use crate::{
 #[openapi(paths(create, read, update))]
 pub struct HackathonApiDoc;
 
+const MAX_CONFIRMATION_WINDOW_DAYS: i32 = 365;
+
 #[derive(Deserialize, Serialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 struct Settings {
@@ -64,6 +66,14 @@ struct Settings {
     #[serde(default = "default_file_fields")]
     #[schema(value_type = BTreeMap<String, FileField>)]
     file_fields: FileFields,
+    /// When accepted applicants must confirm attendance, as a fixed date for everyone.
+    /// Set at most one of this and `confirmation_window_days`; omit both for no deadline.
+    #[serde(default)]
+    #[schema(value_type = Option<String>, format = DateTime)]
+    confirmation_deadline: Option<DateTimeWithTimeZone>,
+    /// Days after acceptance that each applicant has to confirm attendance.
+    #[serde(default)]
+    confirmation_window_days: Option<i32>,
 }
 
 impl Settings {
@@ -128,6 +138,30 @@ impl Settings {
                 }
             }
         }
+        if self.confirmation_deadline.is_some() && self.confirmation_window_days.is_some() {
+            errors.insert(
+                "settings.confirmation_deadline".into(),
+                "Choose a fixed date or a number of days, not both.".into(),
+            );
+        }
+        if self
+            .confirmation_deadline
+            .is_some_and(|deadline| deadline < self.application_deadline)
+        {
+            errors.insert(
+                "settings.confirmation_deadline".into(),
+                "Set the confirmation deadline after applications close.".into(),
+            );
+        }
+        if self
+            .confirmation_window_days
+            .is_some_and(|days| !(1..=MAX_CONFIRMATION_WINDOW_DAYS).contains(&days))
+        {
+            errors.insert(
+                "settings.confirmation_window_days".into(),
+                format!("Use 1 to {MAX_CONFIRMATION_WINDOW_DAYS} days."),
+            );
+        }
         validate_file_fields(&self.file_fields, &mut errors);
         if !errors.is_empty() {
             return Err(ApiError::Validation(errors));
@@ -147,6 +181,8 @@ impl Settings {
             && self.application_deadline == current.application_deadline
             && self.team_formation_deadline == current.team_formation_deadline
             && self.submission_deadline == current.submission_deadline
+            && self.confirmation_deadline == current.confirmation_deadline
+            && self.confirmation_window_days == current.confirmation_window_days
     }
 
     fn apply(self, model: &mut hackathon::ActiveModel) -> Result<(), ApiError> {
@@ -161,6 +197,8 @@ impl Settings {
         model.team_formation_deadline = Set(self.team_formation_deadline);
         model.submission_deadline = Set(self.submission_deadline);
         model.application_schema = Set(self.application_schema);
+        model.confirmation_deadline = Set(self.confirmation_deadline);
+        model.confirmation_window_days = Set(self.confirmation_window_days);
         model.file_fields = Set(serde_json::to_value(self.file_fields)
             .context("serialize file fields")
             .map_err(ApiError::Internal)?);
@@ -212,6 +250,8 @@ impl TryFrom<hackathon::Model> for Hackathon {
                 submission_deadline: model.submission_deadline,
                 application_schema: model.application_schema,
                 file_fields: parse_file_fields(model.file_fields)?,
+                confirmation_deadline: model.confirmation_deadline,
+                confirmation_window_days: model.confirmation_window_days,
             },
         })
     }

@@ -511,6 +511,17 @@ export interface components {
       application_schema: components["schemas"]["Form"];
       /** @description Optional HTTPS URL for the event's bug report form. */
       bug_report_url?: string | null;
+      /**
+       * Format: date-time
+       * @description When accepted applicants must confirm attendance, as a fixed date for everyone.
+       *     Set at most one of this and `confirmation_window_days`; omit both for no deadline.
+       */
+      confirmation_deadline?: string | null;
+      /**
+       * Format: int32
+       * @description Days after acceptance that each applicant has to confirm attendance.
+       */
+      confirmation_window_days?: number | null;
       contact_email: string;
       description: string;
       /** @description Upload rules keyed by application field. Omitted fields default to PDFs up to 5 MB. */

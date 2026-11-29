@@ -416,6 +416,23 @@ async fn application_managers_can_edit_only_the_form() -> anyhow::Result<()> {
         .status(),
         StatusCode::FORBIDDEN
     );
+    for (key, value) in [
+        ("confirmation_deadline", json!("2027-01-05T00:00:00Z")),
+        ("confirmation_window_days", json!(7)),
+    ] {
+        let mut also_deadline = form_only.clone();
+        also_deadline[key] = value;
+        assert_eq!(
+            patch(
+                &manager,
+                json!({"version": version, "settings": also_deadline})
+            )
+            .await?
+            .status(),
+            StatusCode::FORBIDDEN,
+            "{key}"
+        );
+    }
     assert_eq!(
         patch(&manager, json!({"version": version, "is_active": false}))
             .await?
@@ -444,6 +461,125 @@ async fn application_managers_can_edit_only_the_form() -> anyhow::Result<()> {
 
     // A stale copy is a conflict, not a permission error.
     assert_eq!(patch(&manager, body).await?.status(), StatusCode::CONFLICT);
+
+    // Leaving out a deadline that is set would clear it, so that stays admin-only too.
+    let mut with_window = form_only.clone();
+    with_window["confirmation_window_days"] = json!(7);
+    let response = patch(
+        &admin,
+        json!({"version": saved["version"], "settings": with_window}),
+    )
+    .await?;
+    assert_eq!(response.status(), StatusCode::OK);
+    let version = read_hackathon().await?["version"].clone();
+    assert_eq!(
+        patch(&manager, json!({"version": version, "settings": form_only}))
+            .await?
+            .status(),
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        patch(
+            &manager,
+            json!({"version": version, "settings": with_window})
+        )
+        .await?
+        .status(),
+        StatusCode::OK
+    );
+
+    app.close().await
+}
+
+#[tokio::test]
+async fn confirmation_deadline_is_a_fixed_date_or_a_window() -> anyhow::Result<()> {
+    let app = TestApp::new().await?;
+    let admin = app.login("instance-admin").await?;
+    let settings = |extra: Value| {
+        let mut settings = json!({
+            "name": "Test Hackathon",
+            "description": "A test event",
+            "location": "Campus",
+            "contact_email": "events@example.com",
+            "max_team_size": 4,
+            "max_participants": 120,
+            "application_deadline": "2027-01-01T00:00:00Z",
+            "team_formation_deadline": "2027-01-02T00:00:00Z",
+            "submission_deadline": "2027-01-03T00:00:00Z",
+            "application_schema": {"sections": []}
+        });
+        for (key, value) in extra.as_object().into_iter().flatten() {
+            settings[key] = value.clone();
+        }
+        settings
+    };
+    let create = |slug: &str, extra: Value| {
+        admin
+            .authorize(Request::post("/api/hackathons"))
+            .header(CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                json!({"slug": slug, "settings": settings(extra)}).to_string(),
+            ))
+    };
+
+    for (extra, field) in [
+        (
+            json!({"confirmation_deadline": "2027-01-05T00:00:00Z", "confirmation_window_days": 7}),
+            "settings.confirmation_deadline",
+        ),
+        (
+            json!({"confirmation_deadline": "2026-12-31T00:00:00Z"}),
+            "settings.confirmation_deadline",
+        ),
+        (
+            json!({"confirmation_window_days": 0}),
+            "settings.confirmation_window_days",
+        ),
+        (
+            json!({"confirmation_window_days": 366}),
+            "settings.confirmation_window_days",
+        ),
+    ] {
+        let response = app.send(create("invalid", extra.clone())?).await?;
+        assert_eq!(
+            response.status(),
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "{extra}"
+        );
+        let error: Value = serde_json::from_slice(&to_bytes(response.into_body(), 4096).await?)?;
+        assert!(error["fields"].get(field).is_some(), "{extra}: {error}");
+    }
+
+    for (slug, extra, deadline, days) in [
+        ("none", json!({}), Value::Null, Value::Null),
+        (
+            "fixed",
+            json!({"confirmation_deadline": "2027-01-05T00:00:00Z"}),
+            json!("2027-01-05T00:00:00Z"),
+            Value::Null,
+        ),
+        (
+            "window",
+            json!({"confirmation_window_days": 7}),
+            Value::Null,
+            json!(7),
+        ),
+    ] {
+        let response = app.send(create(slug, extra)?).await?;
+        assert_eq!(response.status(), StatusCode::CREATED, "{slug}");
+        let response = app
+            .send(Request::get(format!("/api/hackathons/{slug}")).body(Body::empty())?)
+            .await?;
+        let public: Value = serde_json::from_slice(&to_bytes(response.into_body(), 4096).await?)?;
+        assert_eq!(
+            public["settings"]["confirmation_deadline"], deadline,
+            "{slug}"
+        );
+        assert_eq!(
+            public["settings"]["confirmation_window_days"], days,
+            "{slug}"
+        );
+    }
 
     app.close().await
 }

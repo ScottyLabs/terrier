@@ -23,6 +23,13 @@
     submission_deadline: toLocalInput(initial.submission_deadline),
   })));
 
+  // Accepting an applicant sets their confirmation deadline from whichever option is chosen.
+  let confirmation = $state<"none" | "fixed" | "window">(
+    untrack(() => (initial.confirmation_deadline ? "fixed" : initial.confirmation_window_days ? "window" : "none")),
+  );
+  let confirmationDate = $state(untrack(() => toLocalInput(initial.confirmation_deadline ?? "")));
+  let confirmationDays = $state(untrack(() => initial.confirmation_window_days ?? 7));
+
   let errors = $state<Record<string, string>>({});
   let saving = $state(false);
 
@@ -61,6 +68,13 @@
     else if (new Date(a) > new Date(t) || new Date(t) > new Date(s))
       e.deadlines = "Set the application, team formation, and submission deadlines in order.";
 
+    if (confirmation === "fixed" && !confirmationDate) e.confirmation_deadline = "Pick the date applicants must confirm by.";
+    else if (confirmation === "fixed" && a && new Date(confirmationDate) < new Date(a))
+      e.confirmation_deadline = "Set the confirmation deadline after applications close.";
+
+    if (confirmation === "window" && (!Number.isInteger(confirmationDays) || confirmationDays < 1 || confirmationDays > 365))
+      e.confirmation_window_days = "Use a whole number of days from 1 to 365.";
+
     return e;
   }
 
@@ -79,6 +93,8 @@
         team_formation_deadline: fromLocalInput(form.team_formation_deadline),
         submission_deadline: fromLocalInput(form.submission_deadline),
         application_schema: initial.application_schema,
+        confirmation_deadline: confirmation === "fixed" ? fromLocalInput(confirmationDate) : null,
+        confirmation_window_days: confirmation === "window" ? confirmationDays : null,
       }, slug);
 
       errors = result ?? {};
@@ -165,6 +181,48 @@
     {#if errors.deadlines || errors.application_deadline}<p>{errors.deadlines ?? errors.application_deadline}</p>{/if}
   </fieldset>
 
+  <fieldset>
+    <legend>Attendance confirmation</legend>
+    <div class="field">
+      <label for="confirmation">Accepted applicants confirm by</label>
+      <select id="confirmation" bind:value={confirmation}>
+        <option value="none">No deadline</option>
+        <option value="fixed">A fixed date</option>
+        <option value="window">A number of days after acceptance</option>
+      </select>
+    </div>
+
+    {#if confirmation === "fixed"}
+      <div class="field">
+        <label for="confirmation_deadline">Confirmation deadline ({browserTimeZone})</label>
+        <input id="confirmation_deadline" type="datetime-local" bind:value={confirmationDate} />
+        {#if errors.confirmation_deadline}<p>{errors.confirmation_deadline}</p>{/if}
+      </div>
+    {:else if confirmation === "window"}
+      <div class="field">
+        <label for="confirmation_window_days">Days to confirm</label>
+        <input id="confirmation_window_days" type="number" min="1" max="365" step="1" bind:value={confirmationDays} />
+        {#if errors.confirmation_window_days}<p>{errors.confirmation_window_days}</p>{/if}
+      </div>
+    {/if}
+  </fieldset>
+
   {#if errors.form}<p role="alert">{errors.form}</p>{/if}
   <button type="submit" disabled={saving}>{saving ? "Saving..." : mode === "create" ? "Create" : "Save"}</button>
 </form>
+
+<style>
+  select {
+    box-sizing: border-box;
+    display: block;
+    width: 100%;
+    min-height: 2.75rem;
+    margin-top: 0.25rem;
+    padding: 0.5rem 0.75rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--surface);
+    color: var(--text);
+    font: inherit;
+  }
+</style>
