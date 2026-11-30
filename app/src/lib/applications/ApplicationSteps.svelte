@@ -3,11 +3,14 @@
      the organizer's full preview. -->
 <script lang="ts">
   import { tick, type Snippet } from "svelte";
+  import { plainPrompt } from "$lib/forms/formatted-text";
+  import { formFields } from "$lib/forms/form";
   import FormRenderer from "$lib/forms/FormRenderer.svelte";
   import type { Answers, AttachedFile, FieldErrors, FileRules, Form, Upload } from "$lib/forms/types";
 
   let {
     form,
+    startAtReview = false,
     answers = $bindable(),
     errors = {},
     upload,
@@ -21,6 +24,7 @@
     submit,
   }: {
     form: Form;
+    startAtReview?: boolean;
     answers: Answers;
     errors?: FieldErrors;
     upload?: Upload;
@@ -40,17 +44,30 @@
     submit: Snippet;
   } = $props();
 
-  let step = $state(0);
+  let step = $state<number | null>(null);
   let panel: HTMLFormElement | undefined = $state();
 
   const sections = $derived(form.sections ?? []);
   const reviewStep = $derived(sections.length);
   // Organizers can remove sections while the preview is open.
-  const current = $derived(Math.min(step, reviewStep));
+  const current = $derived(Math.min(step ?? (startAtReview ? reviewStep : 0), reviewStep));
   const required = $derived(current < reviewStep && sections[current].rows.flat().some((field) => field.required));
   const flagged = $derived(
     sections.map((section) => section.rows.flat().some((field) => errors[field.id] !== undefined)),
   );
+
+  function reviewSummary(section: (typeof sections)[number]) {
+    const fields = formFields({ sections: [section] });
+    if (fields.length === 0) return "Instructions";
+    const answered = fields.filter((field) => {
+      const value = answers[field.id];
+      return Array.isArray(value) ? value.length > 0 : value != null && value !== "";
+    });
+    if (!answered.length) return "No answers yet";
+    const labels = answered.slice(0, 3).map((field) => plainPrompt(field.label));
+    const more = answered.length - labels.length;
+    return more > 0 ? `${labels.join(", ")} and ${more} more` : labels.join(", ");
+  }
 
   async function go(next: number) {
     step = next;
@@ -81,7 +98,16 @@
     <div class="bar" aria-hidden="true">
       <div style:width="{((current + 1) / (reviewStep + 1)) * 100}%"></div>
     </div>
-    <p class="count">Step {current + 1} out of {reviewStep + 1}</p>
+    <p class="count desktop-count">Step {current + 1} of {reviewStep + 1}</p>
+    <label class="mobile-navigation">
+      <span class="visually-hidden">Application section</span>
+      <select value={current} onchange={(event) => void go(Number(event.currentTarget.value))}>
+        {#each sections as section, index (index)}
+          <option value={index}>{index + 1}. {section.title}{flagged[index] ? " (needs attention)" : ""}</option>
+        {/each}
+        <option value={reviewStep}>{reviewStep + 1}. Review application</option>
+      </select>
+    </label>
     <nav aria-label="Application sections">
       <ol>
         {#each sections as section, index (index)}
@@ -117,10 +143,10 @@
     </nav>
   </div>
 
-  <form class="sheet panel" tabindex="-1" bind:this={panel} onsubmit={handleSubmit}>
+  <form id="application-step" class="sheet panel" tabindex="-1" bind:this={panel} onsubmit={handleSubmit}>
     {@render notices?.()}
     <div class="panel-head">
-      <p class="count">Step {current + 1} out of {reviewStep + 1}</p>
+      <p class="count">Step {current + 1} of {reviewStep + 1}</p>
       {@render badge?.()}
     </div>
     {#if current < reviewStep}
@@ -144,14 +170,12 @@
           <li>
             <div>
               <h3>{section.title}</h3>
-              {#if section.description}
-                <p class="description">{section.description}</p>
-              {/if}
+              <p class="description review-summary">{reviewSummary(section)}</p>
               {#if flagged[index]}
                 <span class="pill warning">Needs attention</span>
               {/if}
             </div>
-            <button type="button" class="secondary" onclick={() => go(index)}>
+            <button type="button" class="secondary edit-link" onclick={() => go(index)}>
               Edit<span class="visually-hidden"> {section.title}</span>
             </button>
           </li>
@@ -159,7 +183,7 @@
       </ul>
     {/if}
     <div class="step-footer">
-      <div class="status">{@render status?.()}</div>
+      {#if status}<div class="status">{@render status()}</div>{/if}
       <div class="buttons">
         {#if current > 0}
           <button type="button" class="secondary" onclick={() => go(current - 1)}>Back</button>
@@ -177,9 +201,18 @@
 <style>
   .steps {
     display: grid;
-    grid-template-columns: minmax(14rem, 18rem) minmax(0, 1fr);
-    gap: 2.5rem;
+    grid-template-columns: minmax(12rem, 17.5rem) minmax(0, 1fr);
+    gap: clamp(1.5rem, 3vw, 3rem);
     align-items: start;
+  }
+
+  .sidebar :global(h1) {
+    font-size: clamp(1.375rem, 2vw, 1.75rem);
+    line-height: 1.2;
+  }
+
+  .mobile-navigation {
+    display: none;
   }
 
   .bar {
@@ -227,8 +260,8 @@
     align-items: center;
     gap: 0.75rem;
     width: 100%;
-    margin-bottom: 0.25rem;
-    padding: 0.75rem 1rem;
+    margin-bottom: 0.125rem;
+    padding: 0.5rem 0.75rem;
     border: none;
     border-radius: var(--radius);
     background: transparent;
@@ -314,16 +347,21 @@
   }
 
   .review .description {
-    margin: 0.25rem 0;
+    margin: .25rem 0 0;
+    font-size: .875rem;
+    overflow-wrap: anywhere;
+  }
+
+  .edit-link {
+    flex: none;
+    min-width: 4.5rem;
+    border-radius: var(--radius);
   }
 
   .step-footer {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 1rem;
-    margin-top: 2rem;
+    display: grid;
+    gap: .875rem;
+    margin-top: 1.75rem;
     padding-top: 1rem;
     border-top: 1px solid var(--border);
   }
@@ -334,7 +372,13 @@
 
   .buttons {
     display: flex;
-    gap: 0.75rem;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: .75rem;
+  }
+
+  .buttons :global(button:last-child) {
     margin-left: auto;
   }
 
@@ -355,8 +399,21 @@
     }
 
     nav,
-    .panel .count {
+    .desktop-count {
       display: none;
+    }
+
+    .mobile-navigation {
+      display: block;
+      margin-top: .75rem;
+    }
+
+    .mobile-navigation select {
+      min-width: 0;
+    }
+
+    .review li {
+      gap: .75rem;
     }
   }
 </style>

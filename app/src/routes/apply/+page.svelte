@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { onMount, tick } from "svelte";
   import { ApplicationEditor } from "$lib/applications/editor.svelte";
   import { fetchApplication, OFFLINE } from "$lib/applications/requests";
   import ApplicantPage from "$lib/applications/ApplicantPage.svelte";
@@ -17,6 +17,9 @@
   let signedOut = $state(false);
   let editor = $state<ApplicationEditor | null>(null);
   let submitting = $state(false);
+  let receipt = $state<"submitted" | "updated" | null>(null);
+  let receiptHeading = $state<HTMLHeadingElement>();
+  let startAtReview = $state(false);
   let uploadsInFlight = $state(0);
   let signingIn = false;
 
@@ -131,6 +134,7 @@
       }
 
       editor = new ApplicationEditor(slug, session, found.hackathon, found.application);
+      startAtReview = found.application?.status === "pending";
       editor.restoreUnsaved();
     } catch {
       problem = OFFLINE;
@@ -180,22 +184,38 @@
     }
   }
 
+  async function viewApplication() {
+    receipt = null;
+    await tick();
+    document.getElementById("application-step")?.focus({ preventScroll: true });
+    scrollTo({ top: 0 });
+  }
+
   async function submitApplication() {
     if (!editor || editor.signedOut || submitting || uploadsInFlight > 0) {
       return false;
     }
 
     submitting = true;
+    const alreadySubmitted = editor.status === "pending";
 
     try {
-      return await editor.persist(true);
+      const saved = await editor.persist(true);
+      if (saved && editor.status === "pending") {
+        receipt = alreadySubmitted ? "updated" : "submitted";
+        startAtReview = true;
+        await tick();
+        receiptHeading?.focus({ preventScroll: true });
+        scrollTo({ top: 0 });
+      }
+      return saved;
     } finally {
       submitting = false;
     }
   }
 </script>
 
-<ApplicantPage hackathonName={editor?.hackathon.settings.name} wide={editor?.editable ?? false}>
+<ApplicantPage hackathonName={editor?.hackathon.settings.name} wide={Boolean(editor?.editable && !receipt)}>
   {#if loading}
     <div class="sheet">
       <p role="status">Loading your application...</p>
@@ -252,7 +272,8 @@
     {/snippet}
 
     {#snippet intro()}
-      <h1>Apply to {hackathon.settings.name}</h1>
+      <h1>Hacker application</h1>
+      <p class="intro-copy">Complete your application to {hackathon.settings.name}.</p>
       {@render details()}
     {/snippet}
 
@@ -279,8 +300,25 @@
       {/if}
     {/snippet}
 
-    {#if editor.editable}
+    {#if receipt && application?.status === "pending"}
+      <section class="sheet receipt" aria-labelledby="receipt-heading">
+        <span class="receipt-icon" aria-hidden="true"></span>
+        <h1 id="receipt-heading" tabindex="-1" bind:this={receiptHeading}>
+          {receipt === "submitted" ? "Application submitted" : "Changes saved"}
+        </h1>
+        <p>
+          {receipt === "submitted"
+            ? `Thanks for applying to ${hackathon.settings.name}. Your application is under review.`
+            : "Your submitted application has been updated."}
+        </p>
+        {@render badge()}
+        <button type="button" onclick={viewApplication}>
+          {receipt === "submitted" ? "View application" : "Return to application"}
+        </button>
+      </section>
+    {:else if editor.editable}
       <ApplicationSteps
+        {startAtReview}
         form={hackathon.settings.application_schema}
         bind:answers={editor.answers}
         errors={shownErrors}
@@ -311,7 +349,7 @@
           </p>
         {/snippet}
         {#snippet submit()}
-          <button type="submit" disabled={submitting || editor?.signedOut || uploadsInFlight > 0}>
+          <button type="submit" disabled={submitting || editor?.signedOut || uploadsInFlight > 0 || (application?.status === "pending" && !unsubmittedChanges)}>
             {application?.status === "pending" ? "Submit changes" : "Submit application"}
           </button>
         {/snippet}
@@ -337,6 +375,52 @@
 </ApplicantPage>
 
 <style>
+  .intro-copy {
+    margin: .5rem 0 0;
+    color: var(--text-muted);
+  }
+
+  .receipt {
+    display: grid;
+    justify-items: center;
+    gap: .875rem;
+    text-align: center;
+  }
+
+  .receipt h1:focus {
+    outline: none;
+  }
+
+  .receipt p {
+    max-width: 34ch;
+    margin: 0;
+    color: var(--text-muted);
+  }
+
+  .receipt-icon {
+    display: grid;
+    width: 3.25rem;
+    height: 3.25rem;
+    place-items: center;
+    border: 2px solid currentColor;
+    border-radius: 50%;
+    color: var(--success);
+  }
+
+  .receipt-icon::before {
+    width: 1.125rem;
+    height: .625rem;
+    border-bottom: 3px solid currentColor;
+    border-left: 3px solid currentColor;
+    content: "";
+    transform: translateY(-2px) rotate(-45deg);
+  }
+
+  .receipt button {
+    min-width: min(100%, 15rem);
+    margin-top: .5rem;
+  }
+
   .page-head {
     display: flex;
     flex-wrap: wrap;
