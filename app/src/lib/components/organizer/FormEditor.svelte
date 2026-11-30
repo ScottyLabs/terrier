@@ -1,6 +1,6 @@
 <!-- should use same imported types later -->
 <script lang="ts">
-    import { onDestroy } from "svelte";
+    import { onDestroy, tick } from "svelte";
     import type { Form, Field, FieldType, FileField, FileFields, Section } from "./form-editor";
     import { FILE_TYPES, BYTES_PER_MIB, DEFAULT_FILE_SIZE, MAX_FILE_SIZE,
             isChoiceType, validateForm } from "./form-editor";
@@ -103,9 +103,24 @@
         activeDrop = dropKey(target);
     }
 
+    function dragLeave(target: QuestionDrop) {
+        if (activeDrop === dropKey(target)) activeDrop = null;
+    }
+
+    async function finishMoving() {
+        const fieldId = movingQuestionId;
+        movingQuestionId = null;
+        if (fieldId === null) return;
+
+        await tick();
+        sectionsElement?.querySelector<HTMLElement>(
+            `[data-question-grip="${CSS.escape(fieldId)}"]`,
+        )?.focus();
+    }
+
     function placeQuestion(target: QuestionDrop) {
         if (activeQuestionId) moveQuestion(schema, activeQuestionId, target);
-        movingQuestionId = null;
+        void finishMoving();
         draggedQuestionId = null;
         activeDrop = null;
         stopAutoScroll();
@@ -296,7 +311,7 @@
 <h1>Application Form Editor</h1>
 
 {#if movingQuestionId}
-    <button type="button" onclick={() => movingQuestionId = null}>Cancel moving question</button>
+    <button type="button" onclick={finishMoving}>Cancel moving question</button>
 {/if}
 
 <div class="sections" bind:this={sectionsElement}>
@@ -335,6 +350,7 @@
                     aria-label="Place question in a new row before row {rowIndex + 1} in section {sectionIndex + 1}"
                     onclick={() => placeQuestion(target)}
                     ondragover={(event) => dragOver(event, target)}
+                    ondragleave={() => dragLeave(target)}
                     ondrop={(event) => dropQuestion(event, target)}
                 >New row here</button>
             {/if}
@@ -379,6 +395,7 @@
                             aria-label="Place question before question {index + 1} in row {rowIndex + 1}, section {sectionIndex + 1}"
                             onclick={() => placeQuestion(target)}
                             ondragover={(event) => dragOver(event, target)}
+                            ondragleave={() => dragLeave(target)}
                             ondrop={(event) => dropQuestion(event, target)}
                         >Place here</button>
                     {/if}
@@ -387,6 +404,7 @@
 
                         <span
                             class="drag-handle"
+                            data-question-grip={field.id}
                             draggable="true"
                             role="button"
                             tabindex="0"
@@ -576,6 +594,7 @@
                         aria-label="Place question at the end of row {rowIndex + 1}, section {sectionIndex + 1}"
                         onclick={() => placeQuestion(target)}
                         ondragover={(event) => dragOver(event, target)}
+                        ondragleave={() => dragLeave(target)}
                         ondrop={(event) => dropQuestion(event, target)}
                     >Place here</button>
                 {/if}
@@ -592,6 +611,7 @@
                 aria-label="Place question in a new row at the end of section {sectionIndex + 1}"
                 onclick={() => placeQuestion(target)}
                 ondragover={(event) => dragOver(event, target)}
+                ondragleave={() => dragLeave(target)}
                 ondrop={(event) => dropQuestion(event, target)}
             >New row here</button>
         {/if}
