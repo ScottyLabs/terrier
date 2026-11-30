@@ -36,7 +36,7 @@
 </script>
 
 {#if required}
-  <p>Questions marked * are required to submit.</p>
+  <p class="hint">Questions marked * are required to submit.</p>
 {/if}
 {#each form.sections ?? [] as section, sectionIndex (sectionIndex)}
   <section>
@@ -65,6 +65,23 @@
 {/each}
 
 <style>
+  .hint,
+  .description {
+    color: var(--text-muted);
+  }
+
+  section {
+    margin-top: 2rem;
+    padding-top: 1.5rem;
+    border-top: 1px solid var(--border);
+  }
+
+  h2 {
+    margin: 0 0 0.25rem;
+    font-size: 1.5rem;
+    font-weight: 500;
+  }
+
   .description {
     margin-top: 0;
   }

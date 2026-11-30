@@ -2,6 +2,7 @@
   import { onMount } from "svelte";
   import { ApplicationEditor } from "$lib/applications/editor.svelte";
   import { fetchApplication, OFFLINE } from "$lib/applications/requests";
+  import ApplicantPage from "$lib/applications/ApplicantPage.svelte";
   import { uploadFile } from "$lib/applications/upload";
   import { loadSession, loginUrl } from "$lib/auth";
   import { canonicalAnswer, canonicalAnswers } from "$lib/forms/answers";
@@ -49,6 +50,23 @@
       ]),
     ),
   );
+
+  const pill = $derived.by(() => {
+    switch (status) {
+      case null:
+        return { label: "Draft", kind: "neutral" };
+      case "pending":
+        return { label: "Under review", kind: "warning" };
+      case "accepted":
+        return { label: "Accepted", kind: "success" };
+      case "waitlisted":
+        return { label: "Waitlisted", kind: "" };
+      case "rejected":
+        return { label: "Not accepted", kind: "neutral" };
+      default:
+        return { label: status, kind: "neutral" };
+    }
+  });
 
   function date(value: string | null | undefined) {
     return value ? new Date(value).toLocaleString() : "";
@@ -176,7 +194,7 @@
   }
 </script>
 
-<main>
+<ApplicantPage hackathonName={editor?.hackathon.settings.name}>
   {#if loading}
     <p role="status">Loading your application...</p>
   {:else if problem}
@@ -189,9 +207,14 @@
     </p>
   {:else if editor}
     {@const hackathon = editor.hackathon}
-    <h1>Apply to {hackathon.settings.name}</h1>
+    <div class="page-head">
+      <h1>Apply to {hackathon.settings.name}</h1>
+      {#if application}
+        <span class="pill {pill.kind}">{pill.label}</span>
+      {/if}
+    </div>
 
-    <section aria-label="Application status">
+    <section class="status" aria-label="Application status">
       {#if !application}
         <p>You have not started this application yet.</p>
       {:else if application.status == null}
@@ -262,33 +285,33 @@
           fileRules={hackathon.settings.file_fields}
         />
 
-        <p role="status">
-          {#if editor.saveState === "saving"}
-            Saving...
-          {:else if editor.saveState === "unsaved"}
-            Unsaved changes
-          {:else if editor.saveState === "failed"}
-            Not saved.
-            {#if !editor.signedOut}
-              <button type="button" onclick={() => void editor?.persist(false)}>
-                Try again
-              </button>
-            {/if}
-          {:else}
-            All changes saved
-          {/if}
-        </p>
         {#if unsubmittedChanges}
           <p>Your changes are saved as a draft. Submit again to update your application.</p>
         {/if}
         {#if uploadsInFlight > 0}
           <p role="status">Wait for uploads to finish before submitting.</p>
         {/if}
-        <button type="submit" disabled={submitting || editor.signedOut || uploadsInFlight > 0}>
-          {application?.status === "pending"
-          ? "Submit changes"
-          : "Submit application"}
-        </button>
+        <div class="form-footer">
+          <p role="status" class:saved={editor.saveState === "saved"}>
+            {#if editor.saveState === "saving"}
+              Saving...
+            {:else if editor.saveState === "unsaved"}
+              Unsaved changes
+            {:else if editor.saveState === "failed"}
+              Not saved.
+              {#if !editor.signedOut}
+                <button type="button" class="secondary" onclick={() => void editor?.persist(false)}>
+                  Try again
+                </button>
+              {/if}
+            {:else}
+              All changes saved
+            {/if}
+          </p>
+          <button type="submit" disabled={submitting || editor.signedOut || uploadsInFlight > 0}>
+            {application?.status === "pending" ? "Submit changes" : "Submit application"}
+          </button>
+        </div>
       </form>
     {:else}
       <FormRenderer
@@ -299,4 +322,34 @@
       />
     {/if}
   {/if}
-</main>
+</ApplicantPage>
+
+<style>
+  .page-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+  }
+
+  .status {
+    margin: 0.5rem 0 1.5rem;
+    color: var(--text-muted);
+  }
+
+  .form-footer {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    margin-top: 2rem;
+    padding-top: 1rem;
+    border-top: 1px solid var(--border);
+  }
+
+  .form-footer p {
+    margin: 0;
+  }
+</style>

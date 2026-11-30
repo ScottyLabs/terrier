@@ -5,7 +5,7 @@ export type Theme = {
   vars: Record<string, string>;
 };
 
-// ScottyLabs brand, from scottylabs.org. Used for all organizer pages.
+// ScottyLabs brand, from scottylabs.org. Used for every page.
 export const scottylabsTheme: Theme = {
   name: "ScottyLabs",
   fontsHrefs: [
@@ -21,9 +21,18 @@ export const scottylabsTheme: Theme = {
     "--text-muted": "#595959",
     "--border": "#e3e3e3",
     "--accent": "#1f4ce0",
+    "--accent-soft": "#e4e9fb",
     "--on-accent": "#ffffff",
     "--focus": "#1f4ce0",
+    // Status colors; each `-soft` is the pill background for its text color.
+    "--success": "#1e7a34",
+    "--success-soft": "#dcf5e1",
+    "--warning": "#b54708",
+    "--warning-soft": "#fdebd8",
     "--error": "#d92626",
+    "--on-error": "#ffffff",
+    "--shadow": "0 8px 24px rgb(0 0 0 / 0.15)",
+    "--backdrop": "rgb(0 0 0 / 0.4)",
     "--radius": "10px",
     "--brand-gradient": "linear-gradient(90deg, #40d2fc, #1f4ce0, #fb1a32)",
     "--font-body": "Satoshi, system-ui, sans-serif",

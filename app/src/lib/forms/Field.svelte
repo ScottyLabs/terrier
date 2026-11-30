@@ -231,7 +231,7 @@
     margin-block: 1rem;
   }
   .error {
-    color: #b00020;
+    color: var(--error);
   }
   fieldset {
     border: none;

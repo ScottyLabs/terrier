@@ -14,6 +14,10 @@ The app uses SvelteKit's [static adapter](https://svelte.dev/docs/kit/adapter-st
 
 The packaged Rust server serves the built frontend using `STATIC_DIR`, which the Nix package sets to the frontend output. An explicit override must point to a directory containing `index.html`; otherwise startup fails. For local runs without `STATIC_DIR`, the server uses `assets` when present and can run as an API alone when it is absent. The production frontend hostname must route `/api` to the same backend origin used by `APP_URL`; serving static files on a separate hostname alone does not provide the required session routing.
 
+## Theming
+
+Colors, fonts, corner radii, and shadows are CSS variables defined in `src/lib/themes/index.ts`. The root layout applies them to every page and styles shared controls such as inputs, buttons, focus outlines, and status pills (`class="pill success"`, `warning`, or `neutral`). Use the variables, such as `var(--accent)` or `var(--text-muted)`, in component styles instead of color values, and add a variable to the theme when no existing one fits. `src/lib/applications/ApplicantPage.svelte` frames applicant-facing pages, so the organizer preview matches the apply page.
+
 ## API integration
 
 Use `src/lib/api/client.ts` for typed, same-origin API requests. Its types come from the Rust API through `src/lib/api/schema.d.ts`; regenerate them with `deno task generate-api` while the local API runs on port 3000. Do not edit the generated file or duplicate its response types.

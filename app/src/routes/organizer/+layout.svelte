@@ -1,14 +1,10 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
   import { page } from "$app/state";
-  import { scottylabsTheme, themeStyle } from "$lib/themes";
+  import Brand from "$lib/components/Brand.svelte";
   import scottylabsDog from "$lib/assets/scottylabs-dog-only.svg";
 
   let { children }: { children: Snippet } = $props();
-
-  // Organizer pages use the ScottyLabs brand. Colors, fonts, and corner
-  // radius live in src/lib/themes/index.ts; change them there.
-  const theme = scottylabsTheme;
 
   // Tabs only show on pages for a specific hackathon (/organizer/hackathons/<slug>/...).
   const slug = $derived(page.params.slug);
@@ -27,17 +23,11 @@
   }
 </script>
 
-<svelte:head>
-  {#each theme.fontsHrefs ?? [] as href (href)}
-    <link rel="stylesheet" href={href} />
-  {/each}
-</svelte:head>
-
-<div class="organizer" style={themeStyle(theme)}>
+<div class="organizer">
   <div class="container">
     <header class="topbar">
       <div class="brand-row">
-        <p class="brand">TERRIER <span class="slash">/</span> ORGANIZER</p>
+        <Brand section="Organizer" />
         <img class="mascot" src={scottylabsDog} alt="" />
       </div>
       {#if slug}
@@ -59,11 +49,7 @@
 
 <style>
   .organizer {
-    min-height: 100vh;
     padding: 2rem;
-    background: var(--bg);
-    color: var(--text);
-    font-family: var(--font-body);
   }
 
   .container {
@@ -84,19 +70,6 @@
     justify-content: space-between;
     gap: 1rem;
     margin-bottom: 0.75rem;
-  }
-
-  .brand {
-    margin: 0;
-    font-family: var(--font-heading);
-    font-size: 1.5rem;
-    letter-spacing: 0.02em;
-  }
-
-  .slash {
-    background: var(--brand-gradient);
-    background-clip: text;
-    color: transparent;
   }
 
   .mascot {
@@ -124,11 +97,6 @@
     background: var(--brand-gradient) bottom / 100% 3px no-repeat;
     color: var(--text);
     font-weight: 600;
-  }
-
-  .organizer :global(h1),
-  .organizer :global(h2) {
-    font-family: var(--font-heading);
   }
 
   /* Form sections are gray rounded cards with fields in two columns. */
@@ -168,54 +136,11 @@
     font-weight: 500;
   }
 
-  .organizer :global(input),
-  .organizer :global(textarea) {
-    box-sizing: border-box;
-    display: block;
-    width: 100%;
-    min-height: 2.75rem;
-    margin-top: 0.25rem;
-    padding: 0.5rem 0.75rem;
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    background: var(--surface);
-    color: var(--text);
-    font: inherit;
-  }
-
-  .organizer :global(input:focus-visible),
-  .organizer :global(textarea:focus-visible),
-  .organizer :global(button:focus-visible),
-  .organizer :global(a:focus-visible) {
-    outline: 2px solid var(--focus);
-    outline-offset: 2px;
-  }
-
-  .organizer :global(button) {
-    padding: 0.5rem 1.25rem;
-    border: none;
-    border-radius: 999px;
-    background: var(--accent);
-    color: var(--on-accent);
-    font: inherit;
-    font-weight: 600;
-    cursor: pointer;
-  }
-
-  .organizer :global(button:disabled) {
-    opacity: 0.5;
-    cursor: not-allowed;
-  }
-
   .organizer :global(fieldset p),
   .organizer :global([role="alert"]) {
     margin: 0.25rem 0 0;
     color: var(--error);
     font-size: 0.875rem;
-  }
-
-  .organizer :global([role="status"]) {
-    color: var(--text-muted);
   }
 
   .organizer :global(#slug) {
@@ -260,12 +185,12 @@
     color: var(--bg);
     font-size: 1rem;
     font-weight: 600;
-    box-shadow: 0 8px 24px rgb(0 0 0 / 0.15);
+    box-shadow: var(--shadow);
   }
 
   .organizer :global(.toast.error) {
     background: var(--error);
-    color: #ffffff;
+    color: var(--on-error);
   }
 
   /* Centered pop-up with a dimmed background. */
@@ -280,7 +205,7 @@
   }
 
   .organizer :global(dialog.modal::backdrop) {
-    background: rgb(0 0 0 / 0.4);
+    background: var(--backdrop);
   }
 
   .organizer :global(dialog.modal h2) {
@@ -297,12 +222,6 @@
     display: flex;
     justify-content: flex-end;
     gap: 0.75rem;
-  }
-
-  .organizer :global(button.secondary) {
-    border: 1px solid var(--border);
-    background: transparent;
-    color: var(--text);
   }
 
   /* Phones: one column, smaller dog. */

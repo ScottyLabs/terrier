@@ -151,14 +151,6 @@
     gap: 1rem;
   }
 
-  .pill {
-    padding: 0.35rem 1rem;
-    border-radius: 999px;
-    background: color-mix(in srgb, var(--accent) 12%, var(--bg));
-    color: var(--accent);
-    font-weight: 600;
-  }
-
   .cards {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));

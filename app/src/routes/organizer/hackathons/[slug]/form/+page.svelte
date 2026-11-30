@@ -288,12 +288,6 @@
     font-size: 1.25rem;
   }
 
-  .preview-head button.secondary {
-    border: 1px solid var(--border);
-    background: transparent;
-    color: var(--text);
-  }
-
   .preview-note {
     margin: 0.25rem 0 1rem;
     color: var(--text-muted);
@@ -360,20 +354,6 @@
     width: auto;
     min-height: 0;
     margin: 0;
-  }
-
-  .editor-column :global(select) {
-    box-sizing: border-box;
-    display: block;
-    width: 100%;
-    min-height: 2.75rem;
-    margin-top: 0.25rem;
-    padding: 0.5rem 0.75rem;
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    background: var(--surface);
-    color: var(--text);
-    font: inherit;
   }
 
   .editor-column :global(h4) {
