@@ -1,10 +1,26 @@
 <script lang="ts">
-  import type { Snippet } from "svelte";
+  import { onMount, type Snippet } from "svelte";
   import { page } from "$app/state";
+  import { loadSession, loginUrl } from "$lib/auth";
   import Brand from "$lib/components/Brand.svelte";
   import scottylabsDog from "$lib/assets/scottylabs-dog-only.svg";
 
   let { children }: { children: Snippet } = $props();
+  let access = $state<"loading" | "signed-in" | "signed-out" | "error">("loading");
+
+  async function checkSession() {
+    access = "loading";
+
+    try {
+      access = await loadSession() ? "signed-in" : "signed-out";
+    } catch {
+      access = "error";
+    }
+  }
+
+  onMount(() => {
+    void checkSession();
+  });
 
   // Tabs only show on pages for a specific hackathon (/organizer/hackathons/<slug>/...).
   const slug = $derived(page.params.slug);
@@ -30,7 +46,7 @@
         <Brand section="Organizer" />
         <img class="mascot" src={scottylabsDog} alt="" />
       </div>
-      {#if slug}
+      {#if slug && access === "signed-in"}
         <nav aria-label="Organizer pages">
           {#each tabs as tab (tab.href)}
             <a href={tab.href} aria-current={isActive(tab.href, tab.exact) ? "page" : undefined}>
@@ -42,7 +58,18 @@
     </header>
 
     <main class="content">
-      {@render children()}
+      {#if access === "signed-in"}
+        {@render children()}
+      {:else if access === "loading"}
+        <p role="status">Checking your sign-in status...</p>
+      {:else if access === "signed-out"}
+        <h1>Organizer sign-in</h1>
+        <p>Sign in to manage a hackathon.</p>
+        <p><a class="button" href={loginUrl()} rel="external">Sign in</a></p>
+      {:else}
+        <p role="alert">Couldn't check your sign-in status.</p>
+        <button type="button" onclick={checkSession}>Try again</button>
+      {/if}
     </main>
   </div>
 </div>
