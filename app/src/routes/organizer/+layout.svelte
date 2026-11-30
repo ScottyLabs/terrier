@@ -80,6 +80,7 @@
 
   nav {
     display: flex;
+    flex-wrap: wrap;
     gap: 1.5rem;
   }
 
@@ -97,6 +98,20 @@
     background: var(--brand-gradient) bottom / 100% 3px no-repeat;
     color: var(--text);
     font-weight: 600;
+  }
+
+  @media (max-width: 30rem) {
+    .organizer {
+      padding: 1rem;
+    }
+
+    .mascot {
+      display: none;
+    }
+
+    nav {
+      gap: 0 1rem;
+    }
   }
 
   /* Form sections are gray rounded cards with fields in two columns. */

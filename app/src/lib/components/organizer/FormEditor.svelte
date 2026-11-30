@@ -4,7 +4,7 @@
     import type { Form, Field, FieldType, FileField, FileFields, Section } from "./form-editor";
     import { FILE_TYPES, BYTES_PER_MIB, DEFAULT_FILE_SIZE, MAX_FILE_SIZE,
             isChoiceType, validateForm } from "./form-editor";
-    import { moveQuestion, type QuestionDrop } from "./question-reorder";
+    import { canMoveQuestion, moveQuestion, type QuestionDrop } from "./question-reorder";
     import { edgeScrollDelta } from "./drag-scroll";
 
     let {
@@ -16,10 +16,38 @@
     } = $props();
 
     let sections = $derived(schema.sections ?? []);
+    const fieldTypes: Record<FieldType, string> = {
+        text: "Short text",
+        long_text: "Long text",
+        email: "Email",
+        url: "URL",
+        integer: "Whole number",
+        number: "Decimal number",
+        single_choice: "Single choice",
+        multi_choice: "Multiple choice",
+        checkbox: "Checkbox",
+        file: "File upload",
+    };
+
+    let editingQuestionId = $state<string | null>(null);
     let movingQuestionId = $state<string | null>(null);
     let draggedQuestionId = $state<string | null>(null);
-    let activeDrop = $state<string | null>(null);
+    type DragPlacement = {
+        target: QuestionDrop;
+        x: number;
+        y: number;
+        width: number;
+        height: number;
+    };
+    let dragPlacement = $state<DragPlacement | null>(null);
     let activeQuestionId = $derived(draggedQuestionId ?? movingQuestionId);
+    let movingQuestion = $derived(
+        sections.flatMap((section) => section.rows.flat()).find((field) => field.id === movingQuestionId),
+    );
+    let moveSectionIndex = $state<number | undefined>();
+    let movePosition = $state<number | undefined>();
+    let positionSelect = $state<HTMLSelectElement>();
+    let destinations = $derived(getDestinations(moveSectionIndex, movingQuestionId));
     let sectionsElement: HTMLDivElement | undefined;
     let scrollFrame: number | undefined;
     let dragPointer: { x: number; y: number; at: number } | undefined;
@@ -35,48 +63,101 @@
         if (draggedQuestionId === null || dragPointer === undefined ||
             performance.now() - dragPointer.at > 500) return;
 
-        const { x, y } = dragPointer;
+        const { y } = dragPointer;
         const vertical = edgeScrollDelta(y, 0, window.innerHeight);
         if (vertical !== 0) window.scrollBy(0, vertical);
 
-        let horizontal = 0;
-        for (const row of sectionsElement?.querySelectorAll<HTMLElement>(".questions") ?? []) {
+        if (vertical !== 0) {
+            dragPlacement = validDragPlacement(dragPointer.x, y);
+            scrollFrame = requestAnimationFrame(scrollDrag);
+        }
+    }
+
+    function findDragPlacement(x: number, y: number): DragPlacement | null {
+        const section = document.elementFromPoint(x, y)?.closest<HTMLElement>(".section");
+        if (!section || !sectionsElement?.contains(section)) return null;
+
+        const sectionIndex = Number(section.dataset.sectionIndex);
+        const rows = [...section.querySelectorAll<HTMLElement>(".row")];
+        for (const [rowIndex, row] of rows.entries()) {
             const bounds = row.getBoundingClientRect();
-            if (y < bounds.top || y > bounds.bottom) continue;
-            horizontal = edgeScrollDelta(x, bounds.left, bounds.right);
-            if (horizontal !== 0) row.scrollLeft += horizontal;
-            break;
+            const edge = Math.min(12, bounds.height / 4);
+            if (y < bounds.top + edge) {
+                return {
+                    target: { kind: "row", sectionIndex, rowIndex },
+                    x: bounds.left,
+                    y: bounds.top - 5,
+                    width: bounds.width,
+                    height: 3,
+                };
+            }
+            if (y >= bounds.bottom - edge) continue;
+
+            const questions = [...row.querySelectorAll<HTMLElement>(".question")];
+            for (const [fieldIndex, card] of questions.entries()) {
+                const box = card.getBoundingClientRect();
+                if (y < box.top || y > box.bottom) continue;
+                const lastInLine = !questions[fieldIndex + 1] ||
+                    questions[fieldIndex + 1].getBoundingClientRect().top > box.top + 1;
+                if (!lastInLine && x > box.right) continue;
+                const after = x >= box.left + box.width / 2;
+                return {
+                    target: { kind: "column", sectionIndex, rowIndex, fieldIndex: fieldIndex + Number(after) },
+                    x: after ? box.right + 3 : box.left - 5,
+                    y: box.top,
+                    width: 3,
+                    height: box.height,
+                };
+            }
         }
 
-        if (vertical !== 0 || horizontal !== 0) scrollFrame = requestAnimationFrame(scrollDrag);
+        const bounds = rows.at(-1)?.getBoundingClientRect() ??
+            section.querySelector<HTMLElement>(".section-header")?.getBoundingClientRect();
+        if (!bounds) return null;
+        return {
+            target: { kind: "row", sectionIndex, rowIndex: rows.length },
+            x: bounds.left,
+            y: bounds.bottom + 3,
+            width: bounds.width,
+            height: 3,
+        };
+    }
+
+    function validDragPlacement(x: number, y: number): DragPlacement | null {
+        if (draggedQuestionId === null) return null;
+        const placement = findDragPlacement(x, y);
+        return placement && canMoveQuestion(schema, draggedQuestionId, placement.target)
+            ? placement
+            : null;
     }
 
     function trackDrag(event: DragEvent) {
-        if (draggedQuestionId === null) return;
-        dragPointer = { x: event.clientX, y: event.clientY, at: performance.now() };
+        if (draggedQuestionId === null || !event.dataTransfer) return;
+        const { clientX: x, clientY: y } = event;
+        dragPlacement = validDragPlacement(x, y);
+        if (dragPlacement) {
+            event.preventDefault();
+        }
+        event.dataTransfer.dropEffect = dragPlacement ? "move" : "none";
+        dragPointer = { x, y, at: performance.now() };
         if (scrollFrame === undefined) scrollFrame = requestAnimationFrame(scrollDrag);
     }
 
     function endDrag() {
-        if (draggedQuestionId !== null) movingQuestionId = draggedQuestionId;
         draggedQuestionId = null;
-        activeDrop = null;
+        dragPlacement = null;
         stopAutoScroll();
     }
 
-    function dropOutside(event: DragEvent) {
+    function dropDraggedQuestion(event: DragEvent) {
         if (draggedQuestionId === null) return;
         event.preventDefault();
+        const placement = validDragPlacement(event.clientX, event.clientY);
+        if (placement) moveQuestion(schema, draggedQuestionId, placement.target);
         endDrag();
     }
 
     onDestroy(stopAutoScroll);
-
-    function dropKey(target: QuestionDrop) {
-        return target.kind === "row"
-            ? `row-${target.sectionIndex}-${target.rowIndex}`
-            : `column-${target.sectionIndex}-${target.rowIndex}-${target.fieldIndex}`;
-    }
 
     function startDrag(event: DragEvent, fieldId: string) {
         if (!event.dataTransfer) return;
@@ -86,25 +167,64 @@
         event.dataTransfer.setData("text/plain", fieldId);
     }
 
-    function toggleMoving(fieldId: string) {
-        movingQuestionId = movingQuestionId === fieldId ? null : fieldId;
+    function getDestinations(sectionIndex: number | undefined, fieldId: string | null) {
+        if (sectionIndex === undefined || fieldId === null) return [];
+        const section = sections[sectionIndex];
+        if (!section) return [];
+
+        const options: { target: QuestionDrop; label: string }[] = [];
+        for (const [rowIndex, row] of section.rows.entries()) {
+            const first = row[0]?.label.trim() || "Untitled question";
+            options.push({
+                target: { kind: "row", sectionIndex, rowIndex },
+                label: `New row above "${first}"`,
+            });
+            for (const [fieldIndex, field] of row.entries()) {
+                options.push({
+                    target: { kind: "column", sectionIndex, rowIndex, fieldIndex },
+                    label: `Beside "${field.label.trim() || "Untitled question"}" (before)`,
+                });
+            }
+            options.push({
+                target: { kind: "column", sectionIndex, rowIndex, fieldIndex: row.length },
+                label: `Beside "${row.at(-1)?.label.trim() || "Untitled question"}" (after)`,
+            });
+        }
+        options.push({
+            target: { kind: "row", sectionIndex, rowIndex: section.rows.length },
+            label: section.rows.length ? "New row at end of section" : "First row",
+        });
+        return options.filter(({ target }) => canMoveQuestion(schema, fieldId, target));
     }
 
-    function selectHandle(event: KeyboardEvent, fieldId: string) {
+    async function toggleMoving(fieldId: string, sectionIndex: number) {
+        if (movingQuestionId === fieldId) {
+            await finishMoving();
+            return;
+        }
+        moveSectionIndex = sectionIndex;
+        movePosition = undefined;
+        movingQuestionId = fieldId;
+        await tick();
+        positionSelect?.focus({ preventScroll: true });
+    }
+
+    function selectHandle(event: KeyboardEvent, fieldId: string, sectionIndex: number) {
         if (event.key !== "Enter" && event.key !== " ") return;
         event.preventDefault();
-        toggleMoving(fieldId);
+        void toggleMoving(fieldId, sectionIndex);
     }
 
-    function dragOver(event: DragEvent, target: QuestionDrop) {
-        if (!draggedQuestionId || !event.dataTransfer) return;
+    function jumpToSection(index: string) {
+        const section = document.getElementById(`form-section-${index}`);
+        section?.scrollIntoView({ block: "start" });
+        section?.focus({ preventScroll: true });
+    }
+
+    function cancelMove(event: KeyboardEvent) {
+        if (event.key !== "Escape" || movingQuestionId === null || event.defaultPrevented) return;
         event.preventDefault();
-        event.dataTransfer.dropEffect = "move";
-        activeDrop = dropKey(target);
-    }
-
-    function dragLeave(target: QuestionDrop) {
-        if (activeDrop === dropKey(target)) activeDrop = null;
+        void finishMoving();
     }
 
     async function finishMoving() {
@@ -122,23 +242,25 @@
         if (activeQuestionId) moveQuestion(schema, activeQuestionId, target);
         void finishMoving();
         draggedQuestionId = null;
-        activeDrop = null;
+        dragPlacement = null;
         stopAutoScroll();
-    }
-
-    function dropQuestion(event: DragEvent, target: QuestionDrop) {
-        if (!draggedQuestionId) return;
-        event.preventDefault();
-        placeQuestion(target);
     }
 
     function generateId(prefix: string = "q") {
         return prefix + "_" + crypto.randomUUID().replaceAll("-", "");
     }
 
-    function addSection() {
+    async function addSection() {
         schema.sections ??= [];
+        const index = schema.sections.length;
         schema.sections.push({ title: "", rows: [] });
+        await tick();
+        const settings = sectionsElement?.querySelector<HTMLDetailsElement>(
+            `#form-section-${index} .section-settings`,
+        );
+        if (!settings) return;
+        settings.open = true;
+        settings.querySelector("input")?.focus();
     }
 
     function removeSection(index: number) {
@@ -177,12 +299,20 @@
         };
     }
 
-    function addField(section: Section) {
-        section.rows.push([newField()]);
+    async function addField(section: Section) {
+        const field = newField();
+        section.rows.push([field]);
+        editingQuestionId = field.id;
+        await tick();
+        sectionsElement?.querySelector<HTMLInputElement>(".question-settings input")?.focus();
     }
 
-    function addFieldToRow(row: Field[]) {
-        row.push(newField());
+    async function addFieldToRow(row: Field[]) {
+        const field = newField();
+        row.push(field);
+        editingQuestionId = field.id;
+        await tick();
+        sectionsElement?.querySelector<HTMLInputElement>(".question-settings input")?.focus();
     }
 
     /** Removes the question at `index` in the row, and the row if it is left empty. */
@@ -217,21 +347,6 @@
         } else {
             neighbor.unshift(row);
         }
-    }
-
-    function moveField(row: Field[], index: number, direction: -1 | 1) {
-        const target = index + direction;
-        [row[index], row[target]] = [row[target], row[index]];
-    }
-
-    function joinRowAbove(section: Section, rowIndex: number, index: number) {
-        const above = section.rows[rowIndex - 1];
-        above.push(takeField(section, rowIndex, index));
-    }
-
-    function ownRow(section: Section, rowIndex: number, index: number) {
-        const field = takeField(section, rowIndex, index);
-        section.rows.splice(rowIndex + 1, 0, [field]);
     }
 
     function changeFieldType(field: Field, type: FieldType) {
@@ -306,18 +421,83 @@
     let errors = $derived(validateForm(schema, fileFields));
 </script>
 
-<svelte:window ondragover={trackDrag} ondrop={dropOutside} />
+<svelte:window ondragover={trackDrag} ondrop={dropDraggedQuestion} onkeydown={cancelMove} />
+
+{#if dragPlacement}
+    <div
+        class="insertion-line"
+        aria-hidden="true"
+        style:left="{dragPlacement.x}px"
+        style:top="{dragPlacement.y}px"
+        style:width="{dragPlacement.width}px"
+        style:height="{dragPlacement.height}px"
+    ></div>
+{/if}
 
 <h1>Application Form Editor</h1>
 
 {#if movingQuestionId}
-    <button type="button" onclick={finishMoving}>Cancel moving question</button>
+    <div class="move-controls">
+        <p role="status">Moving <strong>{movingQuestion?.label.trim() || "Untitled question"}</strong></p>
+        <div class="move-fields">
+            <label>
+                Section
+                <select bind:value={moveSectionIndex} onchange={() => movePosition = undefined}>
+                    {#each sections as section, index (index)}
+                        <option value={index}>{section.title.trim() || `Untitled section ${index + 1}`}</option>
+                    {/each}
+                </select>
+            </label>
+            <label>
+                Position
+                <select bind:this={positionSelect} bind:value={movePosition}>
+                    <option value={undefined}>{destinations.length ? "Choose a position" : "No other positions here"}</option>
+                    {#each destinations as destination, index (index)}
+                        <option value={index}>{destination.label}</option>
+                    {/each}
+                </select>
+            </label>
+            <button
+                type="button"
+                disabled={movePosition === undefined}
+                onclick={() => {
+                    if (movePosition !== undefined && destinations[movePosition]) {
+                        placeQuestion(destinations[movePosition].target);
+                    }
+                }}
+            >Move question</button>
+        </div>
+        <p class="move-hint">Select the same grip again or press Escape to exit.</p>
+    </div>
 {/if}
 
+<div class="editor-layout">
+<nav class="section-nav" aria-label="Form sections">
+    <div class="section-links">
+        {#each sections as section, index (index)}
+            <a href="#form-section-{index}">{section.title.trim() || `Untitled section ${index + 1}`}</a>
+        {/each}
+    </div>
+    {#if sections.length > 0}
+        <select class="section-jump" aria-label="Jump to section" onchange={(event) => {
+            jumpToSection(event.currentTarget.value);
+            event.currentTarget.selectedIndex = 0;
+        }}>
+            <option value="" disabled selected>Jump to section</option>
+            {#each sections as section, index (index)}
+                <option value={index}>{section.title.trim() || `Untitled section ${index + 1}`}</option>
+            {/each}
+        </select>
+    {/if}
+    <button type="button" onclick={addSection}>Add section</button>
+</nav>
 <div class="sections" bind:this={sectionsElement}>
 {#each sections as section, sectionIndex (sectionIndex)}
-    <section class="section" aria-label="Section {sectionIndex + 1}">
-        <h2>Section {sectionIndex + 1}</h2>
+    <section class="section" id="form-section-{sectionIndex}" data-section-index={sectionIndex} tabindex="-1" aria-label="Section {sectionIndex + 1}">
+        <div class="section-header">
+            <h2>{section.title.trim() || "Untitled section"}</h2>
+            <details class="section-settings">
+                <summary>Section settings</summary>
 
         <label>
             Title:
@@ -332,6 +512,27 @@
                 oninput={(event) => setDescription(section, event.currentTarget.value)}
             />
         </label>
+        <div class="section-actions">
+            <button
+                type="button"
+                onclick={() => moveSection(sectionIndex, -1)}
+                disabled={sectionIndex === 0}
+            >
+                Move section up
+            </button>
+            <button
+                type="button"
+                onclick={() => moveSection(sectionIndex, 1)}
+                disabled={sectionIndex === sections.length - 1}
+            >
+                Move section down
+            </button>
+            <button type="button" class="danger" onclick={() => removeSection(sectionIndex)}>
+                Remove section
+            </button>
+        </div>
+            </details>
+        </div>
 
         {#each errors.filter(
             (error) => error.sectionIndex === sectionIndex &&
@@ -341,22 +542,11 @@
         {/each}
 
         {#each section.rows as row, rowIndex (rowIndex)}
-            {#if activeQuestionId}
-                {@const target = { kind: "row", sectionIndex, rowIndex } as const}
-                <button
-                    type="button"
-                    class="row-drop"
-                    class:active={activeDrop === dropKey(target)}
-                    aria-label="Place question in a new row before row {rowIndex + 1} in section {sectionIndex + 1}"
-                    onclick={() => placeQuestion(target)}
-                    ondragover={(event) => dragOver(event, target)}
-                    ondragleave={() => dragLeave(target)}
-                    ondrop={(event) => dropQuestion(event, target)}
-                >New row here</button>
-            {/if}
             <div class="row" role="group" aria-label="Row {rowIndex + 1}">
                 <div class="row-head">
-                    <span>Row {rowIndex + 1}</span>
+                    <details class="row-settings">
+                    <summary>Row {rowIndex + 1} options</summary>
+                    <div class="row-actions">
                     <button
                         type="button"
                         onclick={() => moveRow(sectionIndex, rowIndex, -1)}
@@ -373,8 +563,10 @@
                         Move row down
                     </button>
                     <button type="button" onclick={() => addFieldToRow(row)}>
-                        + Add question to row
+                        Add side-by-side question
                     </button>
+                    </div>
+                    </details>
                 </div>
 
                 {#each errors.filter(
@@ -386,22 +578,8 @@
 
                 <div class="questions">
                 {#each row as field, index (field.id)}
-                    {#if activeQuestionId}
-                        {@const target = { kind: "column", sectionIndex, rowIndex, fieldIndex: index } as const}
-                        <button
-                            type="button"
-                            class="column-drop"
-                            class:active={activeDrop === dropKey(target)}
-                            aria-label="Place question before question {index + 1} in row {rowIndex + 1}, section {sectionIndex + 1}"
-                            onclick={() => placeQuestion(target)}
-                            ondragover={(event) => dragOver(event, target)}
-                            ondragleave={() => dragLeave(target)}
-                            ondrop={(event) => dropQuestion(event, target)}
-                        >Place here</button>
-                    {/if}
-                    <fieldset class="question" class:moving={activeQuestionId === field.id}>
-                        <legend>Question</legend>
-
+                    <div class="question" class:moving={activeQuestionId === field.id} class:editing={editingQuestionId === field.id}>
+                        <div class="question-header">
                         <span
                             class="drag-handle"
                             data-question-grip={field.id}
@@ -411,8 +589,8 @@
                             aria-label="Move question {field.label || index + 1}"
                             aria-pressed={movingQuestionId === field.id}
                             title="Drag or select to move this question"
-                            onclick={() => toggleMoving(field.id)}
-                            onkeydown={(event) => selectHandle(event, field.id)}
+                            onclick={() => toggleMoving(field.id, sectionIndex)}
+                            onkeydown={(event) => selectHandle(event, field.id, sectionIndex)}
                             ondragstart={(event) => startDrag(event, field.id)}
                             ondragend={endDrag}
                         >
@@ -425,7 +603,18 @@
                                 <circle cx="9" cy="15" r="1.5" />
                             </svg>
                         </span>
-
+                        <button
+                            type="button"
+                            class="question-toggle"
+                            aria-expanded={editingQuestionId === field.id}
+                            onclick={() => editingQuestionId = editingQuestionId === field.id ? null : field.id}
+                        >
+                            <strong>{field.label.trim() || "Untitled question"}</strong>
+                            <span>{fieldTypes[field.type]}{field.required ? " · Required" : ""}</span>
+                        </button>
+                        </div>
+                        {#if editingQuestionId === field.id}
+                        <fieldset class="question-settings" aria-label="Question settings">
                         <label>
                             Question:
                             <input type="text" bind:value={field.label} />
@@ -539,188 +728,267 @@
                             Required
                         </label>
 
-                        {#if row.length > 1}
-                            <button
-                                type="button"
-                                onclick={() => moveField(row, index, -1)}
-                                disabled={index === 0}
-                            >
-                                Move left
-                            </button>
-
-                            <button
-                                type="button"
-                                onclick={() => moveField(row, index, 1)}
-                                disabled={index === row.length - 1}
-                            >
-                                Move right
-                            </button>
-
-                            <button
-                                type="button"
-                                onclick={() => ownRow(section, rowIndex, index)}
-                            >
-                                Own row
-                            </button>
-                        {/if}
-
-                        {#if rowIndex > 0}
-                            <button
-                                type="button"
-                                onclick={() => joinRowAbove(section, rowIndex, index)}
-                            >
-                                Join row above
-                            </button>
-                        {/if}
-
-                        <button type="button" onclick={() => takeField(section, rowIndex, index)}>
+                        <button type="button" class="danger" onclick={() => takeField(section, rowIndex, index)}>
                             Remove question
                         </button>
-
+                        </fieldset>
+                        {/if}
                         {#each errors.filter(
                             (error) => error.fieldId === field.id &&
-                                error.optionIndex === undefined
+                                (editingQuestionId !== field.id || error.optionIndex === undefined)
                         ) as error}
-                            <p>{error.message}</p>
+                            <p class="field-error">{error.message}</p>
                         {/each}
-                    </fieldset>
+                    </div>
                 {/each}
-                {#if activeQuestionId}
-                    {@const target = { kind: "column", sectionIndex, rowIndex, fieldIndex: row.length } as const}
-                    <button
-                        type="button"
-                        class="column-drop"
-                        class:active={activeDrop === dropKey(target)}
-                        aria-label="Place question at the end of row {rowIndex + 1}, section {sectionIndex + 1}"
-                        onclick={() => placeQuestion(target)}
-                        ondragover={(event) => dragOver(event, target)}
-                        ondragleave={() => dragLeave(target)}
-                        ondrop={(event) => dropQuestion(event, target)}
-                    >Place here</button>
-                {/if}
                 </div>
             </div>
         {/each}
 
-        {#if activeQuestionId}
-            {@const target = { kind: "row", sectionIndex, rowIndex: section.rows.length } as const}
-            <button
-                type="button"
-                class="row-drop"
-                class:active={activeDrop === dropKey(target)}
-                aria-label="Place question in a new row at the end of section {sectionIndex + 1}"
-                onclick={() => placeQuestion(target)}
-                ondragover={(event) => dragOver(event, target)}
-                ondragleave={() => dragLeave(target)}
-                ondrop={(event) => dropQuestion(event, target)}
-            >New row here</button>
-        {/if}
 
         <div class="section-actions">
             <button type="button" onclick={() => addField(section)}>
-                + Add row
-            </button>
-            <button
-                type="button"
-                onclick={() => moveSection(sectionIndex, -1)}
-                disabled={sectionIndex === 0}
-            >
-                Move section up
-            </button>
-            <button
-                type="button"
-                onclick={() => moveSection(sectionIndex, 1)}
-                disabled={sectionIndex === sections.length - 1}
-            >
-                Move section down
-            </button>
-            <button type="button" onclick={() => removeSection(sectionIndex)}>
-                Remove section
+                Add question
             </button>
         </div>
     </section>
 {/each}
 </div>
-
-<button type="button" onclick={addSection}>
-    + Add section
-</button>
+</div>
 
 <style>
+    .move-controls {
+        position: sticky;
+        top: 0;
+        z-index: 1;
+        margin: 0 0 1rem;
+        padding: .625rem .75rem;
+        border-radius: var(--radius);
+        background: var(--accent-soft);
+    }
+
+    .move-controls p {
+        margin: 0;
+    }
+
+    .move-fields {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+        align-items: end;
+        gap: .5rem;
+    }
+
+    .move-fields label,
+    .move-fields select {
+        min-width: 0;
+    }
+
+    .move-controls .move-hint {
+        margin-top: .5rem;
+        color: var(--text-muted);
+        font-size: .875rem;
+    }
+
+    .editor-layout {
+        display: grid;
+        grid-template-columns: minmax(10rem, 13rem) minmax(0, 1fr);
+        align-items: start;
+        gap: clamp(1rem, 3vw, 2.5rem);
+    }
+
+    .section-nav {
+        position: sticky;
+        top: 1rem;
+        display: grid;
+        gap: .25rem;
+    }
+
+    .section-links {
+        display: grid;
+        max-height: min(55vh, 30rem);
+        overflow-y: auto;
+    }
+
+    .section-nav .section-jump {
+        display: none;
+    }
+
+    .section-nav a {
+        padding: .625rem .75rem;
+        border-radius: var(--radius);
+        color: var(--text);
+        overflow-wrap: anywhere;
+        text-decoration: none;
+    }
+
+    .section-nav a:hover {
+        background: var(--accent-soft);
+    }
+
+    .section-nav button {
+        justify-self: start;
+        margin-top: .75rem;
+    }
+
     .sections {
         display: grid;
-        grid-template-columns: minmax(0, 1fr);
         gap: 1.5rem;
+        min-width: 0;
     }
 
     .section {
-        min-width: 0;
-        padding: 1.5rem 2rem 2rem;
-        border: 0;
+        padding: clamp(.875rem, 3vw, 1.75rem);
+        border: 1px solid var(--border);
         border-radius: var(--radius-lg);
-        background: var(--card);
+        background: var(--surface);
+        min-width: 0;
+        scroll-margin-top: 1rem;
     }
 
     .section h2 {
-        margin-top: 0;
-        font-size: 1.125rem;
+        margin: 0;
+        font-size: 1.25rem;
+        overflow-wrap: anywhere;
+    }
+
+    .section-header {
+        display: grid;
+        gap: .5rem;
+        margin-bottom: 1rem;
+    }
+
+    summary {
+        width: fit-content;
+        cursor: pointer;
+        color: var(--text-muted);
+        font-size: .875rem;
     }
 
     .row {
-        margin: 1rem 0;
-        padding: 0.75rem;
-        border: 1px solid var(--border);
-        border-radius: var(--radius);
-        background: var(--surface);
+        margin-bottom: .75rem;
     }
 
-    .row-head,
+    .row-head {
+        margin-bottom: .25rem;
+    }
+
+    .row-actions,
     .section-actions {
         display: flex;
         flex-wrap: wrap;
-        align-items: center;
-        gap: 0.5rem;
-    }
-
-    .row-head span {
-        margin-right: auto;
-        color: var(--text-muted);
+        gap: .5rem;
+        margin-top: .5rem;
     }
 
     .questions {
         display: flex;
-        align-items: stretch;
-        gap: 0.5rem;
-        overflow-x: auto;
-        padding-top: 0.75rem;
+        flex-wrap: wrap;
+        align-items: start;
+        gap: .5rem;
     }
 
-    .questions fieldset.question {
-        position: relative;
-        flex: 1 0 14rem;
+    .question {
+        flex: 1 1 10rem;
         min-width: 0;
-        margin: 0;
-        padding: 1rem;
         border: 1px solid var(--border);
         border-radius: var(--radius);
         background: var(--surface);
     }
 
-    .questions fieldset.question.moving {
+    .question.editing {
+        flex-basis: 100%;
+        border-color: var(--accent);
+    }
+
+    .question.moving {
         outline: 2px solid var(--accent);
+        outline-offset: -2px;
+    }
+
+    .question-header {
+        display: flex;
+        align-items: center;
+        padding: .25rem;
+    }
+
+    .question-header .question-toggle {
+        display: grid;
+        gap: .125rem;
+        flex: 1;
+        min-width: 0;
+        text-align: left;
+        background: transparent;
+        border: 0;
+        overflow-wrap: anywhere;
+    }
+
+    .question-header .question-toggle:hover,
+    .question-header .question-toggle[aria-expanded="true"] {
+        background: var(--accent-soft);
+    }
+
+    .question-toggle span {
+        color: var(--text-muted);
+        font-size: .875rem;
+        font-weight: normal;
+    }
+
+    .question .question-settings {
+        margin: 0;
+        padding: 1rem;
+        border: 0;
+        border-top: 1px solid var(--border);
+        border-radius: 0;
+        background: transparent;
+    }
+
+    .field-error {
+        margin: 0 .75rem .5rem;
+        color: var(--error);
+        font-size: .875rem;
     }
 
     .drag-handle {
-        position: absolute;
-        top: 0.5rem;
-        right: 0.5rem;
         display: grid;
         place-items: center;
-        width: 2rem;
-        height: 2rem;
+        flex: 0 0 2.75rem;
+        height: 2.75rem;
         border-radius: var(--radius);
         color: var(--text-muted);
         cursor: grab;
+    }
+
+    @media (max-width: 46rem) {
+        .editor-layout {
+            grid-template-columns: minmax(0, 1fr);
+        }
+
+        .section-nav {
+            position: static;
+            grid-template-columns: minmax(0, 1fr) auto;
+            align-items: center;
+        }
+
+        .section-links {
+            display: none;
+        }
+
+        .section-nav .section-jump {
+            display: block;
+            min-width: 0;
+        }
+
+        .move-fields {
+            grid-template-columns: minmax(0, 1fr);
+        }
+
+        .move-fields button {
+            justify-self: start;
+        }
+
+        .section-nav button {
+            margin-top: 0;
+        }
     }
 
     .drag-handle:hover,
@@ -739,30 +1007,11 @@
         fill: currentColor;
     }
 
-    .row-drop,
-    .column-drop {
-        border: 2px dashed var(--border);
-        border-radius: var(--radius);
-        background: var(--surface);
-        color: var(--text-muted);
-    }
-
-    .row-drop {
-        display: block;
-        width: 100%;
-        min-height: 2.5rem;
-        margin: 0.5rem 0;
-    }
-
-    .column-drop {
-        flex: 0 0 5rem;
-        min-height: 5rem;
-    }
-
-    .row-drop.active,
-    .column-drop.active {
-        border-color: var(--accent);
-        background: var(--bg);
-        color: var(--text);
+    .insertion-line {
+        position: fixed;
+        z-index: 5;
+        pointer-events: none;
+        border-radius: 3px;
+        background: var(--accent);
     }
 </style>

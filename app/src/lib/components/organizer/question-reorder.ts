@@ -22,7 +22,9 @@ function canMove(
   sourceFieldIndex: number,
 ) {
   if (target.kind === "row") {
-    if (target.rowIndex < 0 || target.rowIndex > destinationRows.length) return false;
+    if (target.rowIndex < 0 || target.rowIndex > destinationRows.length) {
+      return false;
+    }
     return (
       sourceRows !== destinationRows ||
       sourceRows[sourceRowIndex].length !== 1 ||
@@ -42,21 +44,42 @@ function canMove(
 
 export type QuestionDrop =
   | { kind: "row"; sectionIndex: number; rowIndex: number }
-  | { kind: "column"; sectionIndex: number; rowIndex: number; fieldIndex: number };
+  | {
+      kind: "column";
+      sectionIndex: number;
+      rowIndex: number;
+      fieldIndex: number;
+    };
 
-/** Move an existing question without changing its ID, settings, or answer key. */
-export function moveQuestion(form: Form, fieldId: string, target: QuestionDrop): boolean {
+function resolveMove(form: Form, fieldId: string, target: QuestionDrop) {
   const sections = form.sections ?? [];
   const destination = sections[target.sectionIndex];
   const source = findQuestion(sections, fieldId);
-  if (destination === undefined || source === null) return false;
+  if (destination === undefined || source === null) return null;
 
   const sourceRows = sections[source.sectionIndex].rows;
-  const sourceRowIndex = source.rowIndex;
+  if (!canMove(target, destination.rows, sourceRows, source.rowIndex, source.fieldIndex)) {
+    return null;
+  }
+
+  return {
+    destination,
+    sourceRows,
+    sourceRowIndex: source.rowIndex,
+    sourceFieldIndex: source.fieldIndex,
+  };
+}
+
+export function canMoveQuestion(form: Form, fieldId: string, target: QuestionDrop): boolean {
+  return resolveMove(form, fieldId, target) !== null;
+}
+
+/** Move an existing question without changing its ID, settings, or answer key. */
+export function moveQuestion(form: Form, fieldId: string, target: QuestionDrop): boolean {
+  const move = resolveMove(form, fieldId, target);
+  if (move === null) return false;
+  const { destination, sourceRows, sourceRowIndex, sourceFieldIndex } = move;
   const sourceRow = sourceRows[sourceRowIndex];
-  const sourceFieldIndex = source.fieldIndex;
-  if (!canMove(target, destination.rows, sourceRows, sourceRowIndex, sourceFieldIndex))
-    return false;
 
   const [field] = sourceRow.splice(sourceFieldIndex, 1);
   const removedRow = sourceRow.length === 0;

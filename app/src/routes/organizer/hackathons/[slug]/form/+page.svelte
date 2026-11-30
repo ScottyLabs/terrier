@@ -6,9 +6,6 @@
   import FormEditor from "$lib/components/organizer/FormEditor.svelte";
   import { normalizeFileFields, validateForm } from "$lib/components/organizer/form-editor";
   import { openPreviewChannel, previewWindowName } from "$lib/components/organizer/preview-channel";
-  import FormRenderer from "$lib/forms/FormRenderer.svelte";
-  import { formFields } from "$lib/forms/form";
-  import type { Answers } from "$lib/forms/types";
   import type { PageProps } from "./$types";
 
   type Hackathon = components["schemas"]["Hackathon"];
@@ -29,7 +26,6 @@
   const errorCount = $derived(validateForm(draft.form, draft.fileRules).length);
   const dirty = $derived(JSON.stringify(draft) !== saved);
   let saving = $state(false);
-  const previewAnswers = $state<Answers>({});
 
   // Problems the server found that the editor's own checks don't cover.
   let serverErrors = $state<string[]>([]);
@@ -187,21 +183,7 @@
     <FormEditor bind:schema={draft.form} bind:fileFields={draft.fileRules} />
   </fieldset>
 
-  <aside class="preview-column">
-    <div class="preview-head">
-      <h2>Participant preview</h2>
-      <button type="button" class="secondary" onclick={openFullPreview}>Full preview ↗</button>
-    </div>
-    <p class="preview-note">What applicants see. Updates as you edit. Open the full preview to fill it in as an applicant would.</p>
-    <div class="preview-card">
-      {#if formFields(draft.form).length === 0}
-        <p class="preview-note">No questions yet. Add one in the editor to see it here.</p>
-      {:else}
-        <!-- The applicant page's renderer. Without `upload`, file questions show as unavailable. -->
-        <FormRenderer form={draft.form} fileRules={draft.fileRules} answers={previewAnswers} readonly />
-      {/if}
-    </div>
-  </aside>
+
 </div>
 
 <div class="save-bar">
@@ -221,9 +203,12 @@
       </ul>
     {/if}
   </div>
+  <div class="save-actions">
+  <button type="button" class="secondary" onclick={openFullPreview}>Preview form</button>
   <button type="button" onclick={save} disabled={saving || !dirty || errorCount > 0}>
     {saving ? "Saving..." : "Save form"}
   </button>
+  </div>
 </div>
 
 {#if toast}
@@ -256,15 +241,6 @@
 </dialog>
 
 <style>
-  .form-page {
-    display: grid;
-    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
-    gap: 2rem;
-    align-items: start;
-  }
-
-  /* The editor sits in a fieldset only so saving can disable it. Undo the organizer
-     layout's card styling for fieldsets, which is meant for settings sections. */
   .form-page .editor-column {
     display: block;
     min-inline-size: 0;
@@ -275,68 +251,6 @@
     background: none;
   }
 
-  .form-page .editor-column > :global(p) {
-    margin: 0 0 1rem;
-    color: var(--text-muted);
-    font-size: 1rem;
-  }
-
-  .preview-column {
-    position: sticky;
-    top: 1rem;
-  }
-
-  .preview-head {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.5rem;
-  }
-
-  .preview-column h2 {
-    margin: 0;
-    font-size: 1.25rem;
-  }
-
-  .preview-note {
-    margin: 0.25rem 0 1rem;
-    color: var(--text-muted);
-  }
-
-  .preview-card {
-    padding: 1.5rem 2rem 2rem;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-lg);
-    background: var(--surface);
-  }
-
-  /* The organizer layout turns every fieldset into a gray card; choice questions in
-     the renderer use a fieldset for their options, so keep those plain here. */
-  .preview-card :global(fieldset) {
-    display: block;
-    margin: 0;
-    padding: 0;
-    border-radius: 0;
-    background: none;
-  }
-
-  .preview-card :global(legend) {
-    float: none;
-    font-family: inherit;
-    font-size: 1rem;
-    font-weight: 500;
-  }
-
-  .preview-card :global(input[type="checkbox"]),
-  .preview-card :global(input[type="radio"]) {
-    display: inline-block;
-    width: auto;
-    min-height: 0;
-    margin: 0 0.5rem 0 0;
-  }
-
-  /* Lucas's editor: one question per card, controls stacked in one column. */
   .editor-column :global(fieldset) {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -350,11 +264,6 @@
   .editor-column :global(fieldset > button) {
     justify-self: start;
     margin: 0.75rem 0.5rem 0 0;
-  }
-
-  .editor-column :global(fieldset button[type="button"]:last-of-type) {
-    border-color: var(--error);
-    color: var(--error);
   }
 
   .editor-column :global(label:has(> input[type="checkbox"])) {
@@ -387,6 +296,13 @@
     background: var(--bg);
   }
 
+  .save-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .5rem;
+    justify-content: flex-end;
+  }
+
   .save-bar p {
     margin: 0;
   }
@@ -398,13 +314,4 @@
     font-size: 0.875rem;
   }
 
-  @media (max-width: 56rem) {
-    .form-page {
-      grid-template-columns: minmax(0, 1fr);
-    }
-
-    .preview-column {
-      position: static;
-    }
-  }
 </style>
