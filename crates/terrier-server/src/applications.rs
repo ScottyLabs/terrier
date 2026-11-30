@@ -271,12 +271,8 @@ const STALE: &str =
     "This application was changed in another tab or window. Reload it to see the latest answers.";
 
 /// Whether saving `answers` creates a submitted revision.
-fn is_new_revision(
-    current: &application::Model,
-    answers: &Map<String, Value>,
-    submit: bool,
-) -> bool {
-    submit && (current.status.is_none() || current.data.as_object() != Some(answers))
+fn is_new_revision(current: &application::Model, submitted: &Map<String, Value>) -> bool {
+    current.status.is_none() || current.data.as_object() != Some(submitted)
 }
 
 async fn write_application(
@@ -327,10 +323,13 @@ async fn write_application(
         form,
         now,
     } = open_hackathon(db, hackathon_id).await?;
+    let submitted = submit.then(|| form.submission_answers(&answers));
     if let Some(current) = &existing {
         ensure_editable(current)?;
         // Repeating a save, such as a retry after a lost response, succeeds without a new revision.
-        if !is_new_revision(current, &answers, submit)
+        if !submitted
+            .as_ref()
+            .is_some_and(|data| is_new_revision(current, data))
             && current.draft_data.as_object() == Some(&answers)
         {
             return Ok(current.clone());
@@ -364,11 +363,7 @@ async fn write_application(
             user_id: Set(user_id),
             hackathon_id: Set(hackathon_id),
             status: Set(submit.then_some(db_enum::ApplicationStatus::Pending)),
-            data: Set(if submit {
-                data.clone()
-            } else {
-                Value::Object(Map::new())
-            }),
+            data: Set(Value::Object(submitted.unwrap_or_default())),
             draft_data: Set(data),
             submitted_at: Set(submit.then_some(now)),
             ..Default::default()
@@ -387,15 +382,17 @@ async fn write_application(
         };
     };
 
-    let new_revision = is_new_revision(&current, &answers, submit);
     let data = Value::Object(answers);
     let mut attachments = Attachment::list(&current)?;
-    let referenced = referenced_files(&file_fields, &attachments, &data)?;
+    referenced_files(&file_fields, &attachments, &data)?;
+    let new_revision = submitted.filter(|data| is_new_revision(&current, data));
     let mut change = application::ActiveModel::from(current);
-    if new_revision {
+    if let Some(submitted) = new_revision {
+        let submitted = Value::Object(submitted);
+        let referenced = referenced_files(&file_fields, &attachments, &submitted)?;
         mark_submitted(&mut attachments, &referenced);
         change.status = Set(Some(db_enum::ApplicationStatus::Pending));
-        change.data = Set(data.clone());
+        change.data = Set(submitted);
         change.submitted_at = Set(Some(now));
         change.attachments = Set(serde_json::to_value(&attachments)
             .context("serialize attachments")

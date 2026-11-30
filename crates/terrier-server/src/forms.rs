@@ -45,6 +45,49 @@ pub struct Field {
     /// Choices for `single_choice` and `multi_choice`; omitted for other types.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub options: Vec<FieldOption>,
+    /// Show this item only when an earlier choice or checkbox matches.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub show_when: Option<VisibilityRule>,
+}
+
+#[derive(Clone, Deserialize, Serialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct VisibilityRule {
+    pub field_id: String,
+    pub value: VisibilityValue,
+}
+
+#[derive(Clone, Deserialize, Serialize, ToSchema)]
+#[serde(untagged)]
+pub enum VisibilityValue {
+    OptionId(String),
+    Checked(bool),
+}
+
+impl VisibilityRule {
+    fn valid_for(&self, source: &Field) -> bool {
+        match (&self.value, source.kind) {
+            (VisibilityValue::Checked(_), FieldType::Checkbox) => true,
+            (VisibilityValue::OptionId(id), FieldType::SingleChoice | FieldType::MultiChoice) => {
+                source.options.iter().any(|option| option.id == *id)
+            }
+            _ => false,
+        }
+    }
+
+    fn matches(&self, answer: Option<&Value>) -> bool {
+        match &self.value {
+            VisibilityValue::Checked(value) => {
+                answer.and_then(Value::as_bool).unwrap_or(false) == *value
+            }
+            VisibilityValue::OptionId(id) => {
+                answer.and_then(Value::as_str) == Some(id)
+                    || answer
+                        .and_then(Value::as_array)
+                        .is_some_and(|items| items.iter().any(|item| item.as_str() == Some(id)))
+            }
+        }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Deserialize, Serialize, ToSchema)]
@@ -185,7 +228,7 @@ impl Form {
                 }
             }
         }
-        let mut ids = HashSet::new();
+        let mut earlier = BTreeMap::<&str, &Field>::new();
         for (path, field) in form.fields() {
             let at = |part: &str| format!("{path}.{part}");
             if !is_key(&field.id) {
@@ -194,9 +237,20 @@ impl Form {
                     "Use up to 64 lowercase letters, digits and underscores, starting with a letter."
                         .into(),
                 );
-            } else if !ids.insert(field.id.as_str()) {
+            } else if earlier.contains_key(field.id.as_str()) {
                 errors.insert(at("id"), "Each question needs a different ID.".into());
             }
+            if let Some(rule) = &field.show_when
+                && !earlier
+                    .get(rule.field_id.as_str())
+                    .is_some_and(|source| rule.valid_for(source))
+            {
+                errors.insert(
+                    at("show_when"),
+                    "Choose an answer from an earlier choice or checkbox question.".into(),
+                );
+            }
+            earlier.insert(field.id.as_str(), field);
             if field.kind == FieldType::DisplayText {
                 if field.label.trim().is_empty() || field.label.chars().count() > LONG_TEXT_LIMIT {
                     errors.insert(at("label"), "Use 1 to 10,000 characters.".into());
@@ -259,6 +313,29 @@ impl Form {
         errors
     }
 
+    fn hidden_fields(&self, answers: &Map<String, Value>) -> HashSet<&str> {
+        let mut hidden = HashSet::new();
+        for (_, field) in self.fields() {
+            if let Some(rule) = &field.show_when
+                && (hidden.contains(rule.field_id.as_str())
+                    || !rule.matches(answers.get(&rule.field_id)))
+            {
+                hidden.insert(field.id.as_str());
+            }
+        }
+        hidden
+    }
+
+    /// Removes answers to currently hidden questions from a submission.
+    pub fn submission_answers(&self, answers: &Map<String, Value>) -> Map<String, Value> {
+        let hidden = self.hidden_fields(answers);
+        answers
+            .iter()
+            .filter(|(id, _)| !hidden.contains(id.as_str()))
+            .map(|(id, answer)| (id.clone(), answer.clone()))
+            .collect()
+    }
+
     /// Checks answers keyed by field ID against the applicant's `stored` working copy.
     /// Drafts may leave questions unanswered; submissions must answer every required one.
     /// Error keys are field IDs.
@@ -282,16 +359,19 @@ impl Form {
                 errors.insert(key.clone(), "This question is not on the form.".into());
             }
         }
+        let hidden = self.hidden_fields(answers);
         for field in fields {
+            let visible = !hidden.contains(field.id.as_str());
+            let required_on_submit = submit && visible;
             let answer = answers.get(&field.id).filter(|answer| !is_blank(answer));
             match answer {
-                None if submit && field.required => {
+                None if required_on_submit && field.required => {
                     errors.insert(field.id.clone(), "Answer this question.".into());
                 }
                 None => {}
-                Some(answer) if !submit && unchanged(&field.id, answer) => {}
+                Some(answer) if !required_on_submit && unchanged(&field.id, answer) => {}
                 Some(answer) => {
-                    if let Err(message) = field.check(answer, submit) {
+                    if let Err(message) = field.check(answer, required_on_submit) {
                         errors.insert(field.id.clone(), message.into());
                     }
                 }
@@ -549,6 +629,56 @@ mod tests {
                 .unwrap_or_else(|| panic!("accepted {form}"));
             assert_eq!(keys(errors), expected, "{form}");
         }
+    }
+
+    #[test]
+    fn conditional_rules_reference_an_earlier_option_or_checkbox() {
+        let source = json!({"id": "school", "label": "School", "type": "single_choice",
+            "required": true, "options": [{"id": "cmu", "label": "CMU"}]});
+        let mut dependent = json!({"id": "college", "label": "College", "type": "text",
+            "required": true, "show_when": {"field_id": "school", "value": "cmu"}});
+        assert!(Form::parse(&rows(json!([[source], [dependent]]))).is_ok());
+        for rows_value in [
+            json!([[dependent], [source]]),
+            json!([[source], [{
+                "id": "college", "label": "College", "type": "text", "required": true,
+                "show_when": {"field_id": "school", "value": "deleted_option"}
+            }]]),
+        ] {
+            let errors = Form::parse(&rows(rows_value)).err().unwrap();
+            assert!(errors.keys().any(|key| key.ends_with(".show_when")));
+        }
+
+        dependent["show_when"]["field_id"] = json!("college");
+        assert!(Form::parse(&rows(json!([[source, dependent]]))).is_err());
+    }
+
+    #[test]
+    fn only_visible_answers_are_required_and_submitted() {
+        let form = Form::parse(&rows(json!([
+            [{"id": "travel", "label": "Travel support", "type": "checkbox", "required": false}],
+            [{"id": "transport", "label": "Transport", "type": "multi_choice", "required": true,
+                "options": [{"id": "train", "label": "Train"}],
+                "show_when": {"field_id": "travel", "value": true}}],
+            [{"id": "station", "label": "Station", "type": "text", "required": true,
+                "show_when": {"field_id": "transport", "value": "train"}}],
+            [{"id": "local", "label": "Local address", "type": "text", "required": true,
+                "show_when": {"field_id": "travel", "value": false}}]
+        ])))
+        .unwrap_or_else(|errors| panic!("{errors:?}"));
+
+        let draft = answers(json!({"transport": ["train"], "station": "Penn Station"}));
+        assert!(form.check(&draft, &Map::new(), false).is_empty());
+        assert_eq!(keys(form.check(&draft, &draft, true)), ["local"]);
+        assert!(form.submission_answers(&draft).is_empty());
+
+        let travelling =
+            answers(json!({"travel": true, "transport": ["train"], "local": "Old address"}));
+        assert_eq!(keys(form.check(&travelling, &draft, true)), ["station"]);
+        assert_eq!(
+            form.submission_answers(&travelling),
+            answers(json!({"travel": true, "transport": ["train"]}))
+        );
     }
 
     #[test]

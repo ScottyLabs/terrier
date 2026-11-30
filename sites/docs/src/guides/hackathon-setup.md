@@ -97,6 +97,7 @@ To deactivate the hackathon, send `{"version": 1, "is_active": false}` with the 
 | `label` | The question text, 1 to 255 characters |
 | `type` | One of the types below |
 | `required` | `true` or `false`. Drafts may leave required questions blank; submitting may not |
+| `show_when` | Optional rule with `field_id` and `value`. The referenced question must appear earlier in the form. |
 | `options` | Only for `single_choice` and `multi_choice`: at least one `{id, label}`, with unique IDs following the `id` rule |
 
 | `type` | Answer |
@@ -111,6 +112,10 @@ To deactivate the hackathon, send `{"version": 1, "is_active": false}` with the 
 | `multi_choice` | A list of distinct option `id`s |
 | `checkbox` | `true` or `false`. A required checkbox must be checked |
 | `file` | The attachment ID returned by the upload route |
+
+In the form editor, open the question you want to show conditionally. Under **Show only when**, choose an earlier question and an answer. For example, set College to show only when School is Carnegie Mellon University (`"show_when": {"field_id": "school", "value": "cmu"}`). The rule matches the option ID for a single-choice question, a selected option ID for a multiple-choice question, or `true` or `false` for a checkbox. An unanswered checkbox counts as unchecked. Choose **Always show** to remove the rule.
+
+Try both paths in the live preview. When a question is hidden, its answer stays in the applicant's draft and reappears if the question becomes visible again. A submission requires answers only to visible required questions and excludes hidden answers.
 
 Each `file` question needs upload rules under the same key in `file_fields`, and a `file_fields` key used by a question must be a `file` question. The default `resume` rules match a file question with the ID `resume`.
 

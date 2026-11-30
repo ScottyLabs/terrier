@@ -671,6 +671,74 @@ async fn answers_are_checked_against_the_form() -> anyhow::Result<()> {
 }
 
 #[tokio::test]
+async fn conditional_answers_stay_in_the_draft_when_hidden() -> anyhow::Result<()> {
+    let app = TestApp::new().await?;
+    let hacker = app.login("hacker").await?;
+    let reviewer = app.login("reviewer").await?;
+    let id = hackathon(&app, "tartanhacks", "1 day").await?;
+    organizer(&app, id, reviewer.user_id, "'application_management'").await?;
+    let form = json!({"sections": [
+        {"title": "School", "rows": [[
+            {"id": "school", "label": "School", "type": "single_choice", "required": true,
+             "options": [{"id": "cmu", "label": "Carnegie Mellon University"},
+                         {"id": "other", "label": "Other"}]}
+        ]]},
+        {"title": "College", "rows": [[
+            {"id": "college", "label": "College", "type": "text", "required": true,
+             "show_when": {"field_id": "school", "value": "cmu"}}
+        ]]}
+    ]});
+    set_form(&app, id, form.clone()).await?;
+    let path = format!(
+        "/api/hackathons/tartanhacks/applications/{}",
+        hacker.user_id
+    );
+
+    let (status, error) = put(
+        &app,
+        &hacker,
+        &path,
+        json!({"data": {"school": "cmu"}, "submit": true}),
+    )
+    .await?;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{error}");
+    assert_eq!(
+        error_fields(&error),
+        BTreeSet::from(["data.college".into()])
+    );
+
+    let answers = json!({"school": "other", "college": "SCS"});
+    let request = json!({"data": answers, "submit": true});
+    let (status, submitted) = put(&app, &hacker, &path, request.clone()).await?;
+    assert_eq!(status, StatusCode::OK, "{submitted}");
+    assert_eq!(submitted["draft_data"], answers);
+    assert_eq!(submitted["data"], json!({"school": "other"}));
+
+    let (status, retry) = put(&app, &hacker, &path, request).await?;
+    assert_eq!(status, StatusCode::OK, "{retry}");
+    assert_eq!(retry["version"], submitted["version"]);
+
+    let (status, detail) = get(&app, Some(&reviewer), &path).await?;
+    assert_eq!(status, StatusCode::OK, "{detail}");
+    assert_eq!(detail["submitted_form_schema"], form);
+    assert_eq!(detail["data"], json!({"school": "other"}));
+    assert!(detail.get("draft_data").is_none());
+
+    let (status, updated) = put(
+        &app,
+        &hacker,
+        &path,
+        json!({"data": {"school": "cmu", "college": "SCS"}, "submit": true,
+               "version": submitted["version"]}),
+    )
+    .await?;
+    assert_eq!(status, StatusCode::OK, "{updated}");
+    assert_eq!(updated["data"], json!({"school": "cmu", "college": "SCS"}));
+
+    app.close().await
+}
+
+#[tokio::test]
 async fn read_only_applications_report_conflicts_before_answer_errors() -> anyhow::Result<()> {
     let app = TestApp::new().await?;
     let hacker = app.login("hacker").await?;

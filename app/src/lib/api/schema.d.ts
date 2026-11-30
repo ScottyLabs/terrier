@@ -323,6 +323,7 @@ export interface components {
       options?: components["schemas"]["FieldOption"][];
       /** @description Submitting requires an answer. A required checkbox must be checked. */
       required: boolean;
+      show_when?: components["schemas"]["VisibilityRule"] | null;
       type: components["schemas"]["FieldType"];
     };
     FieldOption: {
@@ -457,6 +458,11 @@ export interface components {
       email: string;
       id: string;
     };
+    VisibilityRule: {
+      field_id: string;
+      value: components["schemas"]["VisibilityValue"];
+    };
+    VisibilityValue: string | boolean;
   };
   responses: never;
   parameters: never;

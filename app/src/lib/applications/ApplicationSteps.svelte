@@ -4,7 +4,7 @@
 <script lang="ts">
   import { tick, type Snippet } from "svelte";
   import { plainPrompt } from "$lib/forms/formatted-text";
-  import { formFields } from "$lib/forms/form";
+  import { formFields, hiddenFields } from "$lib/forms/form";
   import FormRenderer from "$lib/forms/FormRenderer.svelte";
   import type { Answers, AttachedFile, FieldErrors, FileRules, Form, Upload } from "$lib/forms/types";
 
@@ -48,17 +48,23 @@
   let panel: HTMLFormElement | undefined = $state();
 
   const sections = $derived(form.sections ?? []);
+  const hidden = $derived(hiddenFields(form, answers));
   const reviewStep = $derived(sections.length);
   // Organizers can remove sections while the preview is open.
   const current = $derived(Math.min(step ?? (startAtReview ? reviewStep : 0), reviewStep));
-  const required = $derived(current < reviewStep && sections[current].rows.flat().some((field) => field.required));
+  const visibleQuestions = $derived(sections.map((section) =>
+    formFields({ sections: [section] }).filter((field) => !hidden.has(field.id))
+  ));
+  const required = $derived(visibleQuestions[current]?.some((field) => field.required));
   const flagged = $derived(
-    sections.map((section) => section.rows.flat().some((field) => errors[field.id] !== undefined)),
+    visibleQuestions.map((fields) => fields.some((field) => errors[field.id] !== undefined)),
   );
 
-  function reviewSummary(section: (typeof sections)[number]) {
-    const fields = formFields({ sections: [section] });
-    if (fields.length === 0) return "Instructions";
+  function reviewSummary(index: number) {
+    const fields = visibleQuestions[index];
+    if (fields.length === 0) {
+      return formFields({ sections: [sections[index]] }).length ? "No questions to answer" : "Instructions";
+    }
     const answered = fields.filter((field) => {
       const value = answers[field.id];
       return Array.isArray(value) ? value.length > 0 : value != null && value !== "";
@@ -154,6 +160,7 @@
         form={{ sections: [sections[current]] }}
         bind:answers
         {errors}
+        {hidden}
         {upload}
         {files}
         {fileRules}
@@ -170,7 +177,7 @@
           <li>
             <div>
               <h3>{section.title}</h3>
-              <p class="description review-summary">{reviewSummary(section)}</p>
+              <p class="description review-summary">{reviewSummary(index)}</p>
               {#if flagged[index]}
                 <span class="pill warning">Needs attention</span>
               {/if}

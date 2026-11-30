@@ -1,7 +1,7 @@
 <script lang="ts">
   import Field from "./Field.svelte";
   import FormattedText from "./FormattedText.svelte";
-  import { formFields } from "./form";
+  import { formFields, hiddenFields } from "./form";
   import type {
     Answers,
     AttachedFile,
@@ -20,6 +20,7 @@
     files = {},
     fileRules = {},
     requiredHint = true,
+    hidden,
   }: {
     form: Form;
     /** Answers to questions not on the form are kept but not shown. */
@@ -34,9 +35,13 @@
     fileRules?: Record<string, FileRules>;
     /** Whether to explain that * marks required questions. Off when the page explains it once elsewhere. */
     requiredHint?: boolean;
+    hidden?: ReadonlySet<string>;
   } = $props();
 
-  const required = $derived(formFields(form).some((field) => field.required));
+  const hiddenIds = $derived(hidden ?? hiddenFields(form, answers));
+  const required = $derived(
+    formFields(form).some((field) => field.required && !hiddenIds.has(field.id)),
+  );
 </script>
 
 {#if required && requiredHint}
@@ -48,26 +53,32 @@
     {#if section.description}
       <p class="description">{section.description}</p>
     {/if}
+    {#if section.rows.length && section.rows.every((row) => row.every((field) => hiddenIds.has(field.id)))}
+      <p class="description">There are no questions to answer in this section.</p>
+    {/if}
     {#each section.rows as row, rowIndex (rowIndex)}
-      <div class="row">
-        {#each row as field (field.id)}
-          {#if field.type === "display_text"}
-            <div class="inline-text"><FormattedText text={field.label} block /></div>
-          {:else}
-            <div>
-              <Field
-                {field}
-                bind:value={answers[field.id]}
-                error={errors[field.id]}
-                {readonly}
-                {upload}
-                {files}
-                rules={fileRules[field.id]}
-              />
-            </div>
-          {/if}
-        {/each}
-      </div>
+      {@const visibleRow = row.filter((field) => !hiddenIds.has(field.id))}
+      {#if visibleRow.length}
+        <div class="row">
+          {#each visibleRow as field (field.id)}
+            {#if field.type === "display_text"}
+              <div class="inline-text"><FormattedText text={field.label} block /></div>
+            {:else}
+              <div>
+                <Field
+                  {field}
+                  bind:value={answers[field.id]}
+                  error={errors[field.id]}
+                  {readonly}
+                  {upload}
+                  {files}
+                  rules={fileRules[field.id]}
+                />
+              </div>
+            {/if}
+          {/each}
+        </div>
+      {/if}
     {/each}
   </section>
 {/each}

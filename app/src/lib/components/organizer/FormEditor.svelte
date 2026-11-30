@@ -6,7 +6,7 @@
     import { isDisplayContent } from "$lib/forms/form";
     import type { Form, Field, FieldType, FileField, FileFields, Section } from "./form-editor";
     import { FILE_TYPES, BYTES_PER_MIB, DEFAULT_FILE_SIZE, MAX_FILE_SIZE,
-            isChoiceType, validateForm } from "./form-editor";
+            isChoiceType, validateForm, visibilityChoices } from "./form-editor";
     import { canMoveQuestion, moveQuestion, type QuestionDrop } from "./question-reorder";
     import { edgeScrollDelta } from "./drag-scroll";
 
@@ -444,6 +444,22 @@
             : 0;
     }
 
+    const questionOrder = $derived(sections.flatMap((section) => section.rows.flat()));
+
+    function visibilitySources(field: Field) {
+        const index = questionOrder.findIndex((candidate) => candidate.id === field.id);
+        return questionOrder.slice(0, index).filter((source) => visibilityChoices(source).length > 0);
+    }
+
+    function setVisibilitySource(field: Field, sourceId: string) {
+        const source = visibilitySources(field).find((candidate) => candidate.id === sourceId);
+        if (source) {
+            field.show_when = { field_id: source.id, value: "" };
+        } else {
+            delete field.show_when;
+        }
+    }
+
     let errors = $derived(validateForm(schema, fileFields));
 </script>
 
@@ -638,7 +654,7 @@
                             onclick={() => editingQuestionId = editingQuestionId === field.id ? null : field.id}
                         >
                             <strong>{itemName(field)}</strong>
-                            <span>{fieldTypes[field.type]}{field.required ? " · Required" : ""}</span>
+                            <span>{fieldTypes[field.type]}{field.required ? " · Required" : ""}{field.show_when ? " · Conditional" : ""}</span>
                         </button>
                         </div>
                         {#if editingQuestionId === field.id}
@@ -762,6 +778,7 @@
                         </label>
 
                         {/if}
+                        {@render visibilitySettings(field)}
                         <button type="button" class="danger" onclick={() => takeField(section, rowIndex, index)}>
                             {isDisplayContent(field.type) ? "Remove content" : "Remove question"}
                         </button>
@@ -791,7 +808,55 @@
 </div>
 </div>
 
+{#snippet visibilitySettings(field: Field)}
+    {@const sources = visibilitySources(field)}
+    {@const source = sources.find((candidate) => candidate.id === field.show_when?.field_id)}
+    {#if sources.length || field.show_when}
+        <div class="visibility-settings">
+            <label>
+                Show only when
+                <select value={field.show_when?.field_id ?? ""} onchange={(event) =>
+                    setVisibilitySource(field, event.currentTarget.value)}>
+                    <option value="">Always show</option>
+                    {#if field.show_when && !source}
+                        <option value={field.show_when.field_id} disabled>Earlier question unavailable</option>
+                    {/if}
+                    {#each sources as candidate (candidate.id)}
+                        <option value={candidate.id}>{itemName(candidate)}</option>
+                    {/each}
+                </select>
+            </label>
+            {#if field.show_when && source}
+                {@const rule = field.show_when}
+                <label>
+                    {source.type === "multi_choice" ? "Includes answer" : "Answer is"}
+                    <select value={rule.value} onchange={(event) => {
+                        const choice = visibilityChoices(source).find(
+                            ({ value }) => String(value) === event.currentTarget.value,
+                        );
+                        if (choice) rule.value = choice.value;
+                    }}>
+                        {#if !visibilityChoices(source).some(({ value }) => value === rule.value)}
+                            <option value={rule.value} disabled>Choose an answer</option>
+                        {/if}
+                        {#each visibilityChoices(source) as choice (choice.value)}
+                            <option value={choice.value}>{choice.label}</option>
+                        {/each}
+                    </select>
+                </label>
+            {/if}
+        </div>
+    {/if}
+{/snippet}
+
 <style>
+    .visibility-settings {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+        gap: 0.75rem;
+    }
+
+
     .move-controls {
         position: sticky;
         top: 0;

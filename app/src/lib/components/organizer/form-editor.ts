@@ -194,9 +194,37 @@ function validateSection(section: Section, sectionIndex: number) {
   return errors;
 }
 
+export function visibilityChoices(field: Field) {
+  if (field.type === "checkbox") {
+    return [
+      { label: "Checked", value: true },
+      { label: "Unchecked", value: false },
+    ];
+  }
+
+  if (!isChoiceType(field.type)) return [];
+
+  return (field.options ?? []).map((option) => ({ label: option.label, value: option.id }));
+}
+
+function validateVisibility(field: Field, earlier: ReadonlyMap<string, Field>): ValidationError[] {
+  const rule = field.show_when;
+  if (!rule) return [];
+
+  const source = earlier.get(rule.field_id);
+  if (source && visibilityChoices(source).some((choice) => choice.value === rule.value)) return [];
+
+  return [
+    {
+      fieldId: field.id,
+      message: "Choose an answer from an earlier choice or checkbox question.",
+    },
+  ];
+}
+
 export function validateForm(form: Form, fileFields: FileFields) {
   const errors: ValidationError[] = [];
-  const fieldIds = new Set<string>();
+  const earlier = new Map<string, Field>();
 
   for (const [sectionIndex, section] of (form.sections ?? []).entries()) {
     errors.push(...validateSection(section, sectionIndex));
@@ -224,14 +252,15 @@ export function validateForm(form: Form, fileFields: FileFields) {
       });
     }
 
-    if (fieldIds.has(field.id)) {
+    if (earlier.has(field.id)) {
       errors.push({
         fieldId: field.id,
         message: "Duplicate question ID.",
       });
     }
 
-    fieldIds.add(field.id);
+    errors.push(...validateVisibility(field, earlier));
+    earlier.set(field.id, field);
 
     errors.push(...validateOptions(field), ...validateFileField(field, fileFields));
   }

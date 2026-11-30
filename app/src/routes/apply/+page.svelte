@@ -7,6 +7,7 @@
   import { uploadFile } from "$lib/applications/upload";
   import { loadSession, loginUrl } from "$lib/auth";
   import { canonicalAnswer, canonicalAnswers } from "$lib/forms/answers";
+  import { hiddenFields } from "$lib/forms/form";
   import FormRenderer from "$lib/forms/FormRenderer.svelte";
   import type { AttachedFile, Field } from "$lib/forms/types";
 
@@ -30,10 +31,12 @@
   // Reviewers see the submitted revision, so a locked application shows it rather than the draft.
   const lockedAnswers = $derived(status === null ? (application?.draft_data ?? {}) : (application?.data ?? {}));
 
-  const unsubmittedChanges = $derived(
-    editor !== null && status === "pending" &&
-      canonicalAnswers(editor.answers) !== canonicalAnswers(application?.data ?? {}),
-  );
+  const unsubmittedChanges = $derived.by(() => {
+    if (!editor || status !== "pending") return false;
+    const hidden = hiddenFields(editor.hackathon.settings.application_schema, editor.answers);
+    const visible = Object.fromEntries(Object.entries(editor.answers).filter(([id]) => !hidden.has(id)));
+    return canonicalAnswers(visible) !== canonicalAnswers(application?.data ?? {});
+  });
 
   const shownErrors = $derived(
     Object.fromEntries(
