@@ -4,9 +4,9 @@
 <script lang="ts">
   import { onMount, untrack } from "svelte";
   import ApplicantPage from "$lib/applications/ApplicantPage.svelte";
+  import ApplicationSteps from "$lib/applications/ApplicationSteps.svelte";
   import { normalizeFileFields } from "$lib/components/organizer/form-editor";
   import { openPreviewChannel } from "$lib/components/organizer/preview-channel";
-  import FormRenderer from "$lib/forms/FormRenderer.svelte";
   import { formFields } from "$lib/forms/form";
   import type { Answers, AttachedFile, Upload } from "$lib/forms/types";
   import type { PageProps } from "./$types";
@@ -66,18 +66,35 @@
     {/if}
   </p>
 
-  <ApplicantPage hackathonName={hackathon.settings.name}>
+  {#snippet intro()}
     <h1>Apply to {hackathon.settings.name}</h1>
     <p class="intro">{hackathon.settings.description}</p>
-    <form onsubmit={(event) => event.preventDefault()}>
-      {#if formFields(form).length === 0}
+  {/snippet}
+
+  <ApplicantPage hackathonName={hackathon.settings.name} wide={formFields(form).length > 0}>
+    {#if formFields(form).length === 0}
+      <div class="sheet">
+        {@render intro()}
         <p class="intro">No questions yet.</p>
-      {:else}
-        <FormRenderer {form} bind:answers upload={previewUpload} {files} {fileRules} />
-      {/if}
-      <button type="submit" disabled title="Submissions are off in the preview">Submit application</button>
-      <p class="note">This is a preview. Answers aren't saved and files stay on this computer.</p>
-    </form>
+      </div>
+    {:else}
+      <ApplicationSteps
+        {form}
+        bind:answers
+        upload={previewUpload}
+        {files}
+        {fileRules}
+        onsubmit={() => Promise.resolve(true)}
+        {intro}
+      >
+        {#snippet status()}
+          <p class="note">This is a preview. Answers aren't saved and files stay on this computer.</p>
+        {/snippet}
+        {#snippet submit()}
+          <button type="submit" disabled title="Submissions are off in the preview">Submit application</button>
+        {/snippet}
+      </ApplicationSteps>
+    {/if}
   </ApplicantPage>
 </div>
 
@@ -96,7 +113,7 @@
     color: var(--text-muted);
   }
 
-  button {
-    margin-top: 2rem;
+  .intro:last-child {
+    margin-bottom: 0;
   }
 </style>

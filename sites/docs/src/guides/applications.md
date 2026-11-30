@@ -6,12 +6,12 @@ Applications are scoped to a hackathon and addressed by the applicant's Terrier 
 
 Applicants open `/apply/?hackathon=<slug>`, for example `/apply/?hackathon=tartanhacks`. The page asks them to sign in if needed and returns them to the form afterwards. It then:
 
-- shows the hackathon's form and restores any saved draft
+- shows the hackathon's form one section at a time and restores any saved draft. A list beside the form shows each section and the current one; applicants move with **Back** and **Next** or jump to any section, and can move on with questions still blank
 - saves answers automatically shortly after each change, showing "Saving...", "All changes saved", or "Not saved" with a **Try again** button; answers stay on the page when a save fails
 - uploads a file as soon as it is chosen, after checking it against the question's accepted types and size, and shows the attached file's name as a download link
-- submits with **Submit application**, or **Submit changes** once submitted, and shows each problem beside its question until that answer changes
+- ends with a review step that lists every section with an **Edit** button, and submits from there with **Submit application**, or **Submit changes** once submitted. If some answers need attention, the page opens the first section with a problem, marks each such section in the list, and shows each problem beside its question until that answer changes
 - shows the status: not started, draft, submitted, accepted (with the attendance confirmation deadline), waitlisted or not accepted
-- becomes read-only once the application is decided or the deadline passes, showing the submitted answers that reviewers see
+- becomes read-only once the application is decided or the deadline passes, showing every section with the submitted answers that reviewers see
 
 When the page reloads saved answers, it also reloads the form and deadline, so questions or deadlines that organizers changed meanwhile appear without losing typed answers.
 

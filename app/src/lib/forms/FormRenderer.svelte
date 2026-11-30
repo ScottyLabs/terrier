@@ -18,6 +18,7 @@
     upload,
     files = {},
     fileRules = {},
+    requiredHint = true,
   }: {
     form: Form;
     /** Answers to questions not on the form are kept but not shown. */
@@ -30,16 +31,18 @@
     files?: Record<string, AttachedFile>;
     /** Upload rules keyed by file question `id`. */
     fileRules?: Record<string, FileRules>;
+    /** Whether to explain that * marks required questions. Off when the page explains it once elsewhere. */
+    requiredHint?: boolean;
   } = $props();
 
   const required = $derived(formFields(form).some((field) => field.required));
 </script>
 
-{#if required}
-  <p class="hint">Questions marked * are required to submit.</p>
+{#if required && requiredHint}
+  <p class="hint"><span class="mark" aria-hidden="true">*</span> Indicates required question</p>
 {/if}
 {#each form.sections ?? [] as section, sectionIndex (sectionIndex)}
-  <section>
+  <section class="form-section">
     <h2>{section.title}</h2>
     {#if section.description}
       <p class="description">{section.description}</p>
@@ -68,6 +71,10 @@
   .hint,
   .description {
     color: var(--text-muted);
+  }
+
+  .mark {
+    color: var(--error);
   }
 
   section {

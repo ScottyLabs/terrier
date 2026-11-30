@@ -100,7 +100,7 @@
 </script>
 
 {#snippet title()}
-  {field.label}{#if field.required}<span aria-hidden="true">{" *"}</span><span
+  {field.label}{#if field.required}<span class="mark" aria-hidden="true">{" *"}</span><span
       class="visually-hidden">{" (required)"}</span
     >{/if}
 {/snippet}
@@ -240,6 +240,10 @@
   label {
     display: block;
   }
+  .mark {
+    color: var(--error);
+  }
+
   .visually-hidden {
     position: absolute;
     width: 1px;

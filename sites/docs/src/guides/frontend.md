@@ -16,7 +16,7 @@ The packaged Rust server serves the built frontend using `STATIC_DIR`, which the
 
 ## Theming
 
-Colors, fonts, corner radii, and shadows are CSS variables defined in `src/lib/themes/index.ts`. The root layout applies them to every page and styles shared controls such as inputs, buttons, focus outlines, and status pills (`class="pill success"`, `warning`, or `neutral`). Use the variables, such as `var(--accent)` or `var(--text-muted)`, in component styles instead of color values, and add a variable to the theme when no existing one fits. `src/lib/applications/ApplicantPage.svelte` frames applicant-facing pages, so the organizer preview matches the apply page.
+Colors, fonts, corner radii, and shadows are CSS variables defined in `src/lib/themes/index.ts`. The root layout applies them to every page and styles shared controls such as inputs, buttons, focus outlines, and status pills (`class="pill success"`, `warning`, or `neutral`). Use the variables, such as `var(--accent)` or `var(--text-muted)`, in component styles instead of color values, and add a variable to the theme when no existing one fits. `src/lib/applications/ApplicantPage.svelte` frames applicant-facing pages, so the organizer preview matches the apply page. Inside it, put content in white cards with `class="sheet"`; form sections placed directly in it each get their own card. `ApplicationSteps.svelte` shows an editable form one section at a time with a section list, **Back** and **Next**, and a review step that submits; pass `wide` to the frame to fit its sidebar.
 
 ## API integration
 
