@@ -263,11 +263,22 @@
     align-items: start;
   }
 
-  .editor-column {
+  /* The editor sits in a fieldset only so saving can disable it. Undo the organizer
+     layout's card styling for fieldsets, which is meant for settings sections. */
+  .form-page .editor-column {
+    display: block;
     min-inline-size: 0;
     margin: 0;
     padding: 0;
     border: 0;
+    border-radius: 0;
+    background: none;
+  }
+
+  .form-page .editor-column > :global(p) {
+    margin: 0 0 1rem;
+    color: var(--text-muted);
+    font-size: 1rem;
   }
 
   .preview-column {
@@ -330,12 +341,15 @@
     grid-template-columns: minmax(0, 1fr);
   }
 
+  .editor-column :global(button) {
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--text);
+  }
+
   .editor-column :global(fieldset > button) {
     justify-self: start;
     margin: 0.75rem 0.5rem 0 0;
-    border: 1px solid var(--border);
-    background: transparent;
-    color: var(--text);
   }
 
   .editor-column :global(fieldset button[type="button"]:last-of-type) {

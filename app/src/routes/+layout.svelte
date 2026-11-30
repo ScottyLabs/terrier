@@ -30,18 +30,19 @@
     font-family: var(--font-body);
   }
 
-  .app :global(h1),
-  .app :global(h2) {
+  /* Base styles use bare element selectors so any component's own styles override them. */
+  :global(h1),
+  :global(h2) {
     font-family: var(--font-heading);
   }
 
-  .app :global(a) {
+  :global(a) {
     color: var(--accent);
   }
 
-  .app :global(input:not([type="checkbox"]):not([type="radio"])),
-  .app :global(select),
-  .app :global(textarea) {
+  :global(input:not([type="checkbox"]):not([type="radio"])),
+  :global(select),
+  :global(textarea) {
     box-sizing: border-box;
     display: block;
     width: 100%;
@@ -55,17 +56,17 @@
     font: inherit;
   }
 
-  .app :global(input[type="checkbox"]),
-  .app :global(input[type="radio"]) {
+  :global(input[type="checkbox"]),
+  :global(input[type="radio"]) {
     accent-color: var(--accent);
   }
 
-  .app :global(:focus-visible) {
+  :global(:focus-visible) {
     outline: 2px solid var(--focus);
     outline-offset: 2px;
   }
 
-  .app :global(button) {
+  :global(button) {
     padding: 0.5rem 1.25rem;
     border: none;
     border-radius: 999px;
@@ -76,31 +77,31 @@
     cursor: pointer;
   }
 
-  .app :global(button:disabled) {
+  :global(button:disabled) {
     opacity: 0.5;
     cursor: not-allowed;
   }
 
-  .app :global(button.secondary) {
+  :global(button.secondary) {
     border: 1px solid var(--border);
     background: transparent;
     color: var(--text);
   }
 
-  .app :global([role="alert"]) {
+  :global([role="alert"]) {
     color: var(--error);
   }
 
-  .app :global([role="status"]) {
+  :global([role="status"]) {
     color: var(--text-muted);
   }
 
-  .app :global(.saved) {
+  :global(.saved) {
     color: var(--success);
   }
 
   /* Status labels such as "Accepted" or "Under review". */
-  .app :global(.pill) {
+  :global(.pill) {
     display: inline-block;
     padding: 0.35rem 1rem;
     border-radius: 999px;
@@ -109,17 +110,17 @@
     font-weight: 600;
   }
 
-  .app :global(.pill.success) {
+  :global(.pill.success) {
     background: var(--success-soft);
     color: var(--success);
   }
 
-  .app :global(.pill.warning) {
+  :global(.pill.warning) {
     background: var(--warning-soft);
     color: var(--warning);
   }
 
-  .app :global(.pill.neutral) {
+  :global(.pill.neutral) {
     background: var(--card);
     color: var(--text-muted);
   }
