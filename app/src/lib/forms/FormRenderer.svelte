@@ -1,5 +1,6 @@
 <script lang="ts">
   import Field from "./Field.svelte";
+  import FormattedText from "./FormattedText.svelte";
   import { formFields } from "./form";
   import type {
     Answers,
@@ -50,17 +51,21 @@
     {#each section.rows as row, rowIndex (rowIndex)}
       <div class="row">
         {#each row as field (field.id)}
-          <div>
-            <Field
-              {field}
-              bind:value={answers[field.id]}
-              error={errors[field.id]}
-              {readonly}
-              {upload}
-              {files}
-              rules={fileRules[field.id]}
-            />
-          </div>
+          {#if field.type === "display_text"}
+            <div class="inline-text"><FormattedText text={field.label} block /></div>
+          {:else}
+            <div>
+              <Field
+                {field}
+                bind:value={answers[field.id]}
+                error={errors[field.id]}
+                {readonly}
+                {upload}
+                {files}
+                rules={fileRules[field.id]}
+              />
+            </div>
+          {/if}
         {/each}
       </div>
     {/each}
@@ -91,6 +96,19 @@
 
   .description {
     margin-top: 0;
+  }
+
+  .inline-text {
+    grid-column: 1 / -1;
+    margin: .25rem 0;
+    padding: .75rem 1rem;
+    border-inline-start: 2px solid var(--accent);
+    border-radius: var(--radius);
+    background: var(--accent-soft);
+    color: var(--text);
+    line-height: 1.55;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
   }
 
   .row {

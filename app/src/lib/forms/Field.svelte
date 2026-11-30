@@ -1,4 +1,5 @@
 <script lang="ts">
+  import FormattedText from "./FormattedText.svelte";
   import { answerNumber, answerText } from "./answers";
   import type {
     Answer,
@@ -100,7 +101,7 @@
 </script>
 
 {#snippet title()}
-  {field.label}{#if field.required}<span class="mark" aria-hidden="true">{" *"}</span><span
+  <FormattedText text={field.label} />{#if field.required}<span class="mark" aria-hidden="true">{" *"}</span><span
       class="visually-hidden">{" (required)"}</span
     >{/if}
 {/snippet}
@@ -179,31 +180,39 @@
         oninput={(event) => (value = readNumber(event.currentTarget))}
       />
     {:else if field.type === "file"}
-      {#if attached}
-        <p>
-          Attached: <a href={attached.href} download>{attached.filename}</a>
-        </p>
-      {:else if text}
-        <p>A file is attached.</p>
-      {/if}
-      {#if upload}
-        {#if fileHint}<p id={hintId}>{fileHint}</p>{/if}
-        <input
-          {id}
-          type="file"
-          {accept}
-          disabled={readonly || uploading}
-          aria-invalid={Boolean(error || uploadError)}
-          aria-describedby={[
-            fileHint ? hintId : "",
-            error || uploadError ? errorId : "",
-          ].join(" ").trim() || undefined}
-          onchange={(event) => chooseFile(event.currentTarget)}
-        />
-        {#if uploading}<p role="status">Uploading...</p>{/if}
-      {:else}
-        <p>File upload is not available here.</p>
-      {/if}
+      <div class="upload-panel">
+        {#if attached}
+          <p class="attachment">
+            <span>Attached file</span>
+            <a href={attached.href} download>{attached.filename}</a>
+          </p>
+        {:else if text}
+          <p class="attachment">A file is attached.</p>
+        {/if}
+        {#if upload}
+          <div class="upload-actions">
+            <span class="file-picker" class:disabled={readonly || uploading}>
+              <span aria-hidden="true">{uploading ? "Uploading..." : text ? "Replace file" : "Choose file"}</span>
+              <input
+                {id}
+                type="file"
+                {accept}
+                disabled={readonly || uploading}
+                aria-invalid={Boolean(error || uploadError)}
+                aria-describedby={[
+                  fileHint ? hintId : "",
+                  error || uploadError ? errorId : "",
+                ].join(" ").trim() || undefined}
+                onchange={(event) => chooseFile(event.currentTarget)}
+              />
+            </span>
+            {#if fileHint}<p class="file-hint" id={hintId}>{fileHint}</p>{/if}
+          </div>
+          {#if uploading}<span class="visually-hidden" role="status">Uploading file</span>{/if}
+        {:else if !text}
+          <p class="file-hint">File upload is unavailable here.</p>
+        {/if}
+      </div>
     {:else}
       <input
         {id}
@@ -242,6 +251,77 @@
   }
   .mark {
     color: var(--error);
+  }
+
+  .upload-panel {
+    display: grid;
+    gap: .75rem;
+    margin-top: .5rem;
+    padding: .875rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+  }
+
+  .upload-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .5rem .875rem;
+  }
+
+  .file-picker {
+    position: relative;
+    display: inline-grid;
+    place-items: center;
+    min-height: 2.75rem;
+    padding: .5rem .875rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--surface);
+    font-weight: 600;
+  }
+
+  .file-picker:not(.disabled):hover {
+    background: var(--accent-soft);
+  }
+
+  .file-picker:focus-within {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  .file-picker.disabled {
+    opacity: .65;
+  }
+
+  .file-picker input {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    opacity: 0;
+    cursor: pointer;
+  }
+
+  .file-picker input:disabled {
+    cursor: default;
+  }
+
+  .attachment,
+  .file-hint {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .attachment span,
+  .file-hint {
+    color: var(--text-muted);
+    font-size: .875rem;
+  }
+
+  .attachment span {
+    display: block;
   }
 
   .visually-hidden {

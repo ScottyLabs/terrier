@@ -36,6 +36,12 @@ function canMove(
   if (targetRow === undefined || target.fieldIndex < 0 || target.fieldIndex > targetRow.length) {
     return false;
   }
+  if (
+    sourceRows[sourceRowIndex][sourceFieldIndex].type === "display_text" ||
+    targetRow.some((field) => field.type === "display_text")
+  )
+    return false;
+
   return (
     targetRow !== sourceRows[sourceRowIndex] ||
     (target.fieldIndex !== sourceFieldIndex && target.fieldIndex !== sourceFieldIndex + 1)

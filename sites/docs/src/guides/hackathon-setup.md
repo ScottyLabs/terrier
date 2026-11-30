@@ -146,3 +146,5 @@ In the form editor, select **Add section** and give the section a title. Select 
 To move a question with a mouse, drag its six-dot grip. A horizontal line marks a new row, and a vertical line marks a position beside another question. With a keyboard or touch screen, select the grip, choose a section and position, then select **Move question**. Select the same grip again or press Escape to exit move mode.
 
 **Preview form** opens the applicant view and follows your unsaved changes. Select **Save form** to save the new layout.
+
+Use **Add text** inside a section to give applicants instructions between questions. The text editor supports bold, italics, bulleted lists, and links. Question prompts support bold and italics. Use the grip to move the text to another row or section.

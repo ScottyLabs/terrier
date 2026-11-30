@@ -1,4 +1,4 @@
-import { formFields } from "$lib/forms/form";
+import { formFields, isDisplayContent } from "$lib/forms/form";
 import type { Field, FileRules, Form, Section } from "$lib/forms/types";
 
 export type { Field, Form, Section };
@@ -184,8 +184,10 @@ function validateSection(section: Section, sectionIndex: number) {
       errors.push({
         sectionIndex,
         rowIndex,
-        message: "Row needs at least one question.",
+        message: "Row needs at least one question or text block.",
       });
+    } else if (row.length > 1 && row.some((field) => isDisplayContent(field.type))) {
+      errors.push({ sectionIndex, rowIndex, message: "Place text blocks on their own row." });
     }
   }
 
@@ -200,12 +202,19 @@ export function validateForm(form: Form, fileFields: FileFields) {
     errors.push(...validateSection(section, sectionIndex));
   }
 
-  for (const field of formFields(form)) {
-    if (!isValidLabel(field.label)) {
+  for (const field of (form.sections ?? []).flatMap((section) => section.rows.flat())) {
+    const display = isDisplayContent(field.type);
+    const maxLength = field.type === "display_text" ? 10_000 : 255;
+    if (!field.label.trim() || Array.from(field.label).length > maxLength) {
+      const label = field.type === "display_text" ? "Text" : "Question";
       errors.push({
         fieldId: field.id,
-        message: "Question must use 1 to 255 characters.",
+        message: `${label} must use 1 to ${maxLength.toLocaleString("en-US")} characters.`,
       });
+    }
+
+    if (display && field.required) {
+      errors.push({ fieldId: field.id, message: "Display content cannot require an answer." });
     }
 
     if (!isValidId(field.id)) {

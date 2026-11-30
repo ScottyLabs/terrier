@@ -7,7 +7,6 @@
   import ApplicationSteps from "$lib/applications/ApplicationSteps.svelte";
   import { normalizeFileFields } from "$lib/components/organizer/form-editor";
   import { openPreviewChannel } from "$lib/components/organizer/preview-channel";
-  import { formFields } from "$lib/forms/form";
   import type { Answers, AttachedFile, Upload } from "$lib/forms/types";
   import type { PageProps } from "./$types";
 
@@ -71,11 +70,11 @@
     <p class="intro">{hackathon.settings.description}</p>
   {/snippet}
 
-  <ApplicantPage hackathonName={hackathon.settings.name} wide={formFields(form).length > 0}>
-    {#if formFields(form).length === 0}
+  <ApplicantPage hackathonName={hackathon.settings.name} wide={(form.sections?.length ?? 0) > 0}>
+    {#if !form.sections?.length}
       <div class="sheet">
         {@render intro()}
-        <p class="intro">No questions yet.</p>
+        <p class="intro">No sections yet.</p>
       </div>
     {:else}
       <ApplicationSteps

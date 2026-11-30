@@ -34,7 +34,7 @@ pub struct Section {
 #[derive(Clone, Deserialize, Serialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Field {
-    /// Stable answer key: lowercase letters, digits and underscores, starting with a letter.
+    /// Stable item ID and, for questions, the answer key.
     /// Keep it when renaming or reordering the question.
     pub id: String,
     pub label: String,
@@ -69,6 +69,14 @@ pub enum FieldType {
     Checkbox,
     /// An attachment UUID returned by the upload route
     File,
+    /// Display-only text. The label supplies the body.
+    DisplayText,
+}
+
+impl FieldType {
+    fn accepts_answer(self) -> bool {
+        self != Self::DisplayText
+    }
 }
 
 /// One answer. `null`, empty text and empty lists count as unanswered.
@@ -107,7 +115,7 @@ fn is_label(label: &str) -> bool {
 }
 
 impl Form {
-    /// Every question in display order, with its path such as `sections[0].rows[1][0]`.
+    /// Every item in display order, with its path such as `sections[0].rows[1][0]`.
     fn fields(&self) -> impl Iterator<Item = (String, &Field)> {
         self.sections
             .iter()
@@ -165,7 +173,14 @@ impl Form {
                 if row.is_empty() {
                     errors.insert(
                         format!("sections[{index}].rows[{row_index}]"),
-                        "Add at least one question to this row.".into(),
+                        "Add at least one question or text block to this row.".into(),
+                    );
+                } else if row.len() > 1
+                    && row.iter().any(|field| field.kind == FieldType::DisplayText)
+                {
+                    errors.insert(
+                        format!("sections[{index}].rows[{row_index}]"),
+                        "Place text blocks on their own row.".into(),
                     );
                 }
             }
@@ -182,8 +197,18 @@ impl Form {
             } else if !ids.insert(field.id.as_str()) {
                 errors.insert(at("id"), "Each question needs a different ID.".into());
             }
-            if !is_label(&field.label) {
+            if field.kind == FieldType::DisplayText {
+                if field.label.trim().is_empty() || field.label.chars().count() > LONG_TEXT_LIMIT {
+                    errors.insert(at("label"), "Use 1 to 10,000 characters.".into());
+                }
+            } else if !is_label(&field.label) {
                 errors.insert(at("label"), "Use 1 to 255 characters.".into());
+            }
+            if !field.kind.accepts_answer() && field.required {
+                errors.insert(
+                    at("required"),
+                    "Display content cannot require an answer.".into(),
+                );
             }
             let choice = matches!(field.kind, FieldType::SingleChoice | FieldType::MultiChoice);
             if choice && field.options.is_empty() {
@@ -247,7 +272,11 @@ impl Form {
     ) -> BTreeMap<String, String> {
         let mut errors = BTreeMap::new();
         let unchanged = |key: &str, answer: &Value| stored.get(key) == Some(answer);
-        let fields: Vec<&Field> = self.fields().map(|(_, field)| field).collect();
+        let fields: Vec<&Field> = self
+            .fields()
+            .map(|(_, field)| field)
+            .filter(|field| field.kind.accepts_answer())
+            .collect();
         for (key, answer) in answers {
             if !fields.iter().any(|field| &field.id == key) && !unchanged(key, answer) {
                 errors.insert(key.clone(), "This question is not on the form.".into());
@@ -285,6 +314,7 @@ fn is_blank(answer: &Value) -> bool {
 impl Field {
     fn check(&self, answer: &Value, submit: bool) -> Result<(), &'static str> {
         match self.kind {
+            FieldType::DisplayText => Err("Display content cannot be answered."),
             FieldType::Text => match answer.as_str() {
                 Some(text) if text.contains('\n') => Err("Use a single line."),
                 Some(text) if text.chars().count() > SHORT_TEXT_LIMIT => {
@@ -406,6 +436,37 @@ mod tests {
         let form = Form::parse(&json!({})).unwrap_or_else(|errors| panic!("{errors:?}"));
         assert!(form.sections.is_empty());
         assert!(form.check(&Map::new(), &Map::new(), true).is_empty());
+    }
+
+    #[test]
+    fn display_text_does_not_accept_answers() {
+        let form = Form::parse(&rows(json!([
+            [{"id": "intro", "label": "Read this first.", "type": "display_text", "required": false}]
+        ])))
+        .unwrap();
+        let no_answers = Map::new();
+        assert!(form.check(&no_answers, &no_answers, true).is_empty());
+
+        let answers = Map::from_iter([("intro".into(), json!("unexpected"))]);
+        assert!(
+            form.check(&answers, &no_answers, false)
+                .contains_key("intro")
+        );
+
+        let errors = Form::parse(&rows(json!([
+            [{"id": "intro", "label": "Read this first.", "type": "display_text", "required": true}]
+        ])))
+        .err()
+        .unwrap();
+        assert!(errors.contains_key("sections[0].rows[0][0].required"));
+
+        let mixed_row = Form::parse(&rows(json!([[
+            {"id": "intro", "label": "Read this first.", "type": "display_text", "required": false},
+            {"id": "name", "label": "Name", "type": "text", "required": false}
+        ]])))
+        .err()
+        .unwrap();
+        assert!(mixed_row.contains_key("sections[0].rows[0]"));
     }
 
     #[test]

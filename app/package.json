@@ -12,6 +12,13 @@
     "lint": "oxlint --deny all --deny nursery .",
     "format": "treefmt"
   },
+  "dependencies": {
+    "@tiptap/core": "^3.35.1",
+    "@tiptap/markdown": "^3.35.1",
+    "@tiptap/pm": "^3.35.1",
+    "@tiptap/starter-kit": "^3.35.1",
+    "marked": "^18.3.0"
+  },
   "devDependencies": {
     "@sveltejs/adapter-static": "^3.0.10",
     "@sveltejs/kit": "^2.70.3",

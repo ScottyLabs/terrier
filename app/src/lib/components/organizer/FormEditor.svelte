@@ -1,6 +1,9 @@
 <!-- should use same imported types later -->
 <script lang="ts">
     import { onDestroy, tick } from "svelte";
+    import RichTextEditor from "./RichTextEditor.svelte";
+    import { plainPrompt } from "$lib/forms/formatted-text";
+    import { isDisplayContent } from "$lib/forms/form";
     import type { Form, Field, FieldType, FileField, FileFields, Section } from "./form-editor";
     import { FILE_TYPES, BYTES_PER_MIB, DEFAULT_FILE_SIZE, MAX_FILE_SIZE,
             isChoiceType, validateForm } from "./form-editor";
@@ -24,9 +27,10 @@
         integer: "Whole number",
         number: "Decimal number",
         single_choice: "Single choice",
-        multi_choice: "Multiple choice",
+        multi_choice: "Checkboxes",
         checkbox: "Checkbox",
         file: "File upload",
+        display_text: "Text block",
     };
 
     let editingQuestionId = $state<string | null>(null);
@@ -41,6 +45,9 @@
     };
     let dragPlacement = $state<DragPlacement | null>(null);
     let activeQuestionId = $derived(draggedQuestionId ?? movingQuestionId);
+    let movingDragItem = $derived(
+        sections.flatMap((section) => section.rows.flat()).find((field) => field.id === draggedQuestionId),
+    );
     let movingQuestion = $derived(
         sections.flatMap((section) => section.rows.flat()).find((field) => field.id === movingQuestionId),
     );
@@ -87,6 +94,19 @@
                     target: { kind: "row", sectionIndex, rowIndex },
                     x: bounds.left,
                     y: bounds.top - 5,
+                    width: bounds.width,
+                    height: 3,
+                };
+            }
+            const textRow = schema.sections?.[sectionIndex].rows[rowIndex]
+                .some((field) => isDisplayContent(field.type));
+            if (textRow || (movingDragItem && isDisplayContent(movingDragItem.type))) {
+                if (y >= bounds.bottom) continue;
+                const after = y >= bounds.top + bounds.height / 2;
+                return {
+                    target: { kind: "row", sectionIndex, rowIndex: rowIndex + Number(after) },
+                    x: bounds.left,
+                    y: after ? bounds.bottom + 3 : bounds.top - 5,
                     width: bounds.width,
                     height: 3,
                 };
@@ -167,6 +187,12 @@
         event.dataTransfer.setData("text/plain", fieldId);
     }
 
+    function itemName(field: Field | undefined) {
+        const label = field ? plainPrompt(field.label).trim() : "";
+        if (!label) return field && isDisplayContent(field.type) ? fieldTypes[field.type] : "Untitled question";
+        return label.slice(0, 70);
+    }
+
     function getDestinations(sectionIndex: number | undefined, fieldId: string | null) {
         if (sectionIndex === undefined || fieldId === null) return [];
         const section = sections[sectionIndex];
@@ -174,7 +200,7 @@
 
         const options: { target: QuestionDrop; label: string }[] = [];
         for (const [rowIndex, row] of section.rows.entries()) {
-            const first = row[0]?.label.trim() || "Untitled question";
+            const first = itemName(row[0]);
             options.push({
                 target: { kind: "row", sectionIndex, rowIndex },
                 label: `New row above "${first}"`,
@@ -182,12 +208,12 @@
             for (const [fieldIndex, field] of row.entries()) {
                 options.push({
                     target: { kind: "column", sectionIndex, rowIndex, fieldIndex },
-                    label: `Beside "${field.label.trim() || "Untitled question"}" (before)`,
+                    label: `Beside "${itemName(field)}" (before)`,
                 });
             }
             options.push({
                 target: { kind: "column", sectionIndex, rowIndex, fieldIndex: row.length },
-                label: `Beside "${row.at(-1)?.label.trim() || "Untitled question"}" (after)`,
+                label: `Beside "${itemName(row.at(-1))}" (after)`,
             });
         }
         options.push({
@@ -290,21 +316,21 @@
         }
     }
 
-    function newField(): Field {
+    function newField(type: FieldType = "text"): Field {
         return {
             id: generateId(),
             label: "",
-            type: "text",
+            type,
             required: false,
         };
     }
 
-    async function addField(section: Section) {
-        const field = newField();
+    async function addField(section: Section, type: FieldType = "text") {
+        const field = newField(type);
         section.rows.push([field]);
         editingQuestionId = field.id;
         await tick();
-        sectionsElement?.querySelector<HTMLInputElement>(".question-settings input")?.focus();
+        sectionsElement?.querySelector<HTMLElement>(".question-settings [data-rich-editor]")?.focus();
     }
 
     async function addFieldToRow(row: Field[]) {
@@ -312,7 +338,7 @@
         row.push(field);
         editingQuestionId = field.id;
         await tick();
-        sectionsElement?.querySelector<HTMLInputElement>(".question-settings input")?.focus();
+        sectionsElement?.querySelector<HTMLElement>(".question-settings [data-rich-editor]")?.focus();
     }
 
     /** Removes the question at `index` in the row, and the row if it is left empty. */
@@ -438,7 +464,7 @@
 
 {#if movingQuestionId}
     <div class="move-controls">
-        <p role="status">Moving <strong>{movingQuestion?.label.trim() || "Untitled question"}</strong></p>
+        <p role="status">Moving <strong>{itemName(movingQuestion)}</strong></p>
         <div class="move-fields">
             <label>
                 Section
@@ -465,7 +491,7 @@
                         placeQuestion(destinations[movePosition].target);
                     }
                 }}
-            >Move question</button>
+            >{movingQuestion && isDisplayContent(movingQuestion.type) ? "Move content" : "Move question"}</button>
         </div>
         <p class="move-hint">Select the same grip again or press Escape to exit.</p>
     </div>
@@ -562,9 +588,11 @@
                     >
                         Move row down
                     </button>
-                    <button type="button" onclick={() => addFieldToRow(row)}>
-                        Add side-by-side question
-                    </button>
+                    {#if !row.some((field) => isDisplayContent(field.type))}
+                        <button type="button" onclick={() => addFieldToRow(row)}>
+                            Add side-by-side question
+                        </button>
+                    {/if}
                     </div>
                     </details>
                 </div>
@@ -586,7 +614,7 @@
                             draggable="true"
                             role="button"
                             tabindex="0"
-                            aria-label="Move question {field.label || index + 1}"
+                            aria-label="Move {isDisplayContent(field.type) ? fieldTypes[field.type].toLowerCase() : 'question'} {itemName(field)}"
                             aria-pressed={movingQuestionId === field.id}
                             title="Drag or select to move this question"
                             onclick={() => toggleMoving(field.id, sectionIndex)}
@@ -609,16 +637,18 @@
                             aria-expanded={editingQuestionId === field.id}
                             onclick={() => editingQuestionId = editingQuestionId === field.id ? null : field.id}
                         >
-                            <strong>{field.label.trim() || "Untitled question"}</strong>
+                            <strong>{itemName(field)}</strong>
                             <span>{fieldTypes[field.type]}{field.required ? " · Required" : ""}</span>
                         </button>
                         </div>
                         {#if editingQuestionId === field.id}
-                        <fieldset class="question-settings" aria-label="Question settings">
-                        <label>
-                            Question:
-                            <input type="text" bind:value={field.label} />
-                        </label>
+                        <fieldset class="question-settings" aria-label={isDisplayContent(field.type) ? "Content settings" : "Question settings"}>
+                        {#if field.type === "display_text"}
+                            <span>Text</span>
+                            <RichTextEditor label="Text" bind:value={field.label} block />
+                        {:else}
+                            <span>Question</span>
+                            <RichTextEditor label="Question" bind:value={field.label} />
                         <label>
                             Input type:
                             <select
@@ -632,8 +662,8 @@
                                 <option value="url">URL</option>
                                 <option value="integer">Integer (whole number)</option>
                                 <option value="number">Number (decimal allowed)</option>
-                                <option value="single_choice">Single choice</option>
-                                <option value="multi_choice">Multiple choice</option>
+                                <option value="single_choice">Single choice (select one)</option>
+                                <option value="multi_choice">Checkboxes (select multiple)</option>
                                 <option value="checkbox">Checkbox</option>
                                 <option value="file">File upload</option>
                             </select>
@@ -683,9 +713,9 @@
                             {@const config = fileFields[field.id]}
 
                             {#if config !== undefined}
-                                <div>
-                                    <h4>Accepted file types</h4>
-
+                                <div class="file-settings">
+                                    <h4 id="formats-{field.id}">Accepted formats</h4>
+                                    <div class="file-formats" role="group" aria-labelledby="formats-{field.id}">
                                     {#each FILE_TYPES as fileType (fileType.value)}
                                         <label>
                                             <input
@@ -697,9 +727,10 @@
                                             {fileType.label}
                                         </label>
                                     {/each}
-
-                                    <label>
-                                        Maximum file size (MiB):
+                                    </div>
+                                    <label class="file-size">
+                                        Maximum file size
+                                        <span class="file-size-control">
                                         <input
                                             type="number"
                                             min={1 / BYTES_PER_MIB}
@@ -711,6 +742,8 @@
                                             oninput={(event) =>
                                                 changeFileSize(config, event.currentTarget.valueAsNumber)}
                                         />
+                                        <span>MiB</span>
+                                        </span>
                                     </label>
                                 </div>
                             {:else}
@@ -728,8 +761,9 @@
                             Required
                         </label>
 
+                        {/if}
                         <button type="button" class="danger" onclick={() => takeField(section, rowIndex, index)}>
-                            Remove question
+                            {isDisplayContent(field.type) ? "Remove content" : "Remove question"}
                         </button>
                         </fieldset>
                         {/if}
@@ -750,6 +784,7 @@
             <button type="button" onclick={() => addField(section)}>
                 Add question
             </button>
+            <button type="button" onclick={() => addField(section, "display_text")}>Add text</button>
         </div>
     </section>
 {/each}
@@ -925,6 +960,52 @@
     .question-header .question-toggle:hover,
     .question-header .question-toggle[aria-expanded="true"] {
         background: var(--accent-soft);
+    }
+
+    .file-settings {
+        margin-top: 1rem;
+        padding: .875rem;
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+    }
+
+    .file-settings h4 {
+        margin: 0 0 .5rem;
+    }
+
+    .file-formats {
+        display: flex;
+        flex-wrap: wrap;
+        gap: .5rem;
+    }
+
+    .file-formats label {
+        min-height: 2.75rem;
+        margin: 0;
+        padding: .375rem .625rem;
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+        cursor: pointer;
+    }
+
+    .file-formats label:has(:checked) {
+        border-color: var(--accent);
+        background: var(--accent-soft);
+    }
+
+    .file-size-control {
+        display: flex;
+        align-items: center;
+        gap: .5rem;
+    }
+
+    .file-size-control input {
+        max-width: 8rem;
+    }
+
+    .file-size-control span {
+        color: var(--text-muted);
+        font-size: .875rem;
     }
 
     .question-toggle span {

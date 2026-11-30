@@ -314,7 +314,7 @@ export interface components {
     };
     Field: {
       /**
-       * @description Stable answer key: lowercase letters, digits and underscores, starting with a letter.
+       * @description Stable item ID and, for questions, the answer key.
        *     Keep it when renaming or reordering the question.
        */
       id: string;
@@ -341,7 +341,8 @@ export interface components {
       | "single_choice"
       | "multi_choice"
       | "checkbox"
-      | "file";
+      | "file"
+      | "display_text";
     /** @description Upload rules for one application file field. */
     FileField: {
       /**
@@ -405,9 +406,9 @@ export interface components {
     };
     /** @description A titled group of questions. */
     Section: {
-      /** @description A short line shown under the title. */
+      /** @description A short description shown under the title. */
       description?: string | null;
-      /** @description Rows shown top to bottom. Questions in a row are shown side by side. */
+      /** @description Rows in display order. Questions in a row are shown side by side. */
       rows: components["schemas"]["Field"][][];
       title: string;
     };
