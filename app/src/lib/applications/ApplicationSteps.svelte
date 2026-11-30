@@ -6,7 +6,7 @@
   import { plainPrompt } from "$lib/forms/formatted-text";
   import { formFields, hiddenFields } from "$lib/forms/form";
   import FormRenderer from "$lib/forms/FormRenderer.svelte";
-  import type { Answers, AttachedFile, FieldErrors, FileRules, Form, Upload } from "$lib/forms/types";
+  import type { Answers, AttachedFile, Field, FieldErrors, FileRules, Form, Upload } from "$lib/forms/types";
 
   let {
     form,
@@ -60,19 +60,20 @@
     visibleQuestions.map((fields) => fields.some((field) => errors[field.id] !== undefined)),
   );
 
-  function reviewSummary(index: number) {
-    const fields = visibleQuestions[index];
-    if (fields.length === 0) {
-      return formFields({ sections: [sections[index]] }).length ? "No questions to answer" : "Instructions";
+  function reviewValue(field: Field): string {
+    const value = answers[field.id];
+    if (field.type === "checkbox") return value === true ? "Checked" : "Unchecked";
+    if (value == null || (typeof value === "string" && !value.trim())) return "Not answered";
+    if (field.type === "file" && typeof value === "string") {
+      return files[value]?.filename ?? "File unavailable";
     }
-    const answered = fields.filter((field) => {
-      const value = answers[field.id];
-      return Array.isArray(value) ? value.length > 0 : value != null && value !== "";
-    });
-    if (!answered.length) return "No answers yet";
-    const labels = answered.slice(0, 3).map((field) => plainPrompt(field.label));
-    const more = answered.length - labels.length;
-    return more > 0 ? `${labels.join(", ")} and ${more} more` : labels.join(", ");
+
+    const optionLabel = (id: string) =>
+      field.options?.find((option) => option.id === id)?.label ?? "Option no longer available";
+
+    if (field.type === "single_choice" && typeof value === "string") return optionLabel(value);
+    if (Array.isArray(value)) return value.length ? value.map(optionLabel).join(", ") : "Not answered";
+    return String(value);
   }
 
   async function go(next: number) {
@@ -175,16 +176,27 @@
       <ul class="review">
         {#each sections as section, index (index)}
           <li>
-            <div>
+            <div class="review-heading">
               <h3>{section.title}</h3>
-              <p class="description review-summary">{reviewSummary(index)}</p>
-              {#if flagged[index]}
-                <span class="pill warning">Needs attention</span>
-              {/if}
+              <button type="button" class="secondary edit-link" onclick={() => go(index)}>
+                Edit<span class="visually-hidden"> {section.title}</span>
+              </button>
             </div>
-            <button type="button" class="secondary edit-link" onclick={() => go(index)}>
-              Edit<span class="visually-hidden"> {section.title}</span>
-            </button>
+            {#if flagged[index]}
+              <span class="pill warning">Needs attention</span>
+            {/if}
+            {#if visibleQuestions[index].length}
+              <dl class="review-answers">
+                {#each visibleQuestions[index] as field (field.id)}
+                  <div>
+                    <dt>{plainPrompt(field.label)}</dt>
+                    <dd>{reviewValue(field)}</dd>
+                  </div>
+                {/each}
+              </dl>
+            {:else}
+              <p class="description">No questions to answer.</p>
+            {/if}
           </li>
         {/each}
       </ul>
@@ -339,12 +351,32 @@
   }
 
   .review li {
+    padding: 1rem 0;
+    border-top: 1px solid var(--border);
+  }
+
+  .review-heading {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 1rem;
-    padding: 1rem 0;
-    border-bottom: 1px solid var(--border);
+    gap: .75rem;
+  }
+
+  .review-answers {
+    display: grid;
+    gap: .75rem;
+    margin: .75rem 0 0;
+    overflow-wrap: anywhere;
+  }
+
+  .review-answers dt {
+    color: var(--text-muted);
+    font-size: .875rem;
+  }
+
+  .review-answers dd {
+    margin: .125rem 0 0;
+    white-space: pre-wrap;
   }
 
   h3 {
