@@ -230,9 +230,9 @@
   {:else if signedOut}
     <div class="sheet">
       <h1>Apply</h1>
-      <p>Sign in to start or continue your application.</p>
       <p>
         <a href={loginUrl()} rel="external" onclick={() => (signingIn = true)}>Sign in</a>
+        to start or continue your application.
       </p>
     </div>
   {:else if editor}
