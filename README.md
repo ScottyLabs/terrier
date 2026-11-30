@@ -23,13 +23,10 @@ Terrier uses the following canonical production domains:
 
 | Component | Kennel key | Domain |
 | -- | -- | -- |
-| Frontend site | N/A | `terrier.scottylabs.org` |
-| API service | `services.terrier` | `api.terrier.scottylabs.org` |
+| Website and API | `services.terrier` | `terrier.scottylabs.org` |
 | Documentation site | `sites.docs` | `docs.terrier.build` |
 
-The API and documentation values are declared in `flake.nix` and should be treated as the source of truth for deployment routing.
-
-The frontend domain also requires infrastructure routing to the backend for `/api`, with `APP_URL` matching the frontend origin. This route is not declared by the current Kennel targets. The backend's `APP_URL`, forwarded HTTPS origin and registered sign-in callback must agree with this frontend route.
+`flake.nix` declares these domains. Terrier serves the frontend and `/api` from the same origin. Kennel sets `APP_URL` to the service's public origin so sign-in returns to that host.
 
 ## Maintainers
 

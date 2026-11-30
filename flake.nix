@@ -106,7 +106,7 @@
                 meta.mainProgram = "terrier";
               };
             };
-            customDomain = "api.terrier.scottylabs.org";
+            customDomain = "terrier.scottylabs.org";
             env.STATIC_DIR = "${app}";
           };
 
