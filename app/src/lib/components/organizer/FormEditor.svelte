@@ -1,8 +1,11 @@
 <!-- should use same imported types later -->
 <script lang="ts">
+    import { onDestroy } from "svelte";
     import type { Form, Field, FieldType, FileField, FileFields, Section } from "./form-editor";
     import { FILE_TYPES, BYTES_PER_MIB, DEFAULT_FILE_SIZE, MAX_FILE_SIZE,
             isChoiceType, validateForm } from "./form-editor";
+    import { moveQuestion, type QuestionDrop } from "./question-reorder";
+    import { edgeScrollDelta } from "./drag-scroll";
 
     let {
         schema = $bindable(),
@@ -13,6 +16,106 @@
     } = $props();
 
     let sections = $derived(schema.sections ?? []);
+    let movingQuestionId = $state<string | null>(null);
+    let draggedQuestionId = $state<string | null>(null);
+    let activeDrop = $state<string | null>(null);
+    let activeQuestionId = $derived(draggedQuestionId ?? movingQuestionId);
+    let sectionsElement: HTMLDivElement | undefined;
+    let scrollFrame: number | undefined;
+    let dragPointer: { x: number; y: number; at: number } | undefined;
+
+    function stopAutoScroll() {
+        if (scrollFrame !== undefined) cancelAnimationFrame(scrollFrame);
+        scrollFrame = undefined;
+        dragPointer = undefined;
+    }
+
+    function scrollDrag() {
+        scrollFrame = undefined;
+        if (draggedQuestionId === null || dragPointer === undefined ||
+            performance.now() - dragPointer.at > 500) return;
+
+        const { x, y } = dragPointer;
+        const vertical = edgeScrollDelta(y, 0, window.innerHeight);
+        if (vertical !== 0) window.scrollBy(0, vertical);
+
+        let horizontal = 0;
+        for (const row of sectionsElement?.querySelectorAll<HTMLElement>(".questions") ?? []) {
+            const bounds = row.getBoundingClientRect();
+            if (y < bounds.top || y > bounds.bottom) continue;
+            horizontal = edgeScrollDelta(x, bounds.left, bounds.right);
+            if (horizontal !== 0) row.scrollLeft += horizontal;
+            break;
+        }
+
+        if (vertical !== 0 || horizontal !== 0) scrollFrame = requestAnimationFrame(scrollDrag);
+    }
+
+    function trackDrag(event: DragEvent) {
+        if (draggedQuestionId === null) return;
+        dragPointer = { x: event.clientX, y: event.clientY, at: performance.now() };
+        if (scrollFrame === undefined) scrollFrame = requestAnimationFrame(scrollDrag);
+    }
+
+    function endDrag() {
+        if (draggedQuestionId !== null) movingQuestionId = draggedQuestionId;
+        draggedQuestionId = null;
+        activeDrop = null;
+        stopAutoScroll();
+    }
+
+    function dropOutside(event: DragEvent) {
+        if (draggedQuestionId === null) return;
+        event.preventDefault();
+        endDrag();
+    }
+
+    onDestroy(stopAutoScroll);
+
+    function dropKey(target: QuestionDrop) {
+        return target.kind === "row"
+            ? `row-${target.sectionIndex}-${target.rowIndex}`
+            : `column-${target.sectionIndex}-${target.rowIndex}-${target.fieldIndex}`;
+    }
+
+    function startDrag(event: DragEvent, fieldId: string) {
+        if (!event.dataTransfer) return;
+        movingQuestionId = null;
+        draggedQuestionId = fieldId;
+        event.dataTransfer.effectAllowed = "move";
+        event.dataTransfer.setData("text/plain", fieldId);
+    }
+
+    function toggleMoving(fieldId: string) {
+        movingQuestionId = movingQuestionId === fieldId ? null : fieldId;
+    }
+
+    function selectHandle(event: KeyboardEvent, fieldId: string) {
+        if (event.key !== "Enter" && event.key !== " ") return;
+        event.preventDefault();
+        toggleMoving(fieldId);
+    }
+
+    function dragOver(event: DragEvent, target: QuestionDrop) {
+        if (!draggedQuestionId || !event.dataTransfer) return;
+        event.preventDefault();
+        event.dataTransfer.dropEffect = "move";
+        activeDrop = dropKey(target);
+    }
+
+    function placeQuestion(target: QuestionDrop) {
+        if (activeQuestionId) moveQuestion(schema, activeQuestionId, target);
+        movingQuestionId = null;
+        draggedQuestionId = null;
+        activeDrop = null;
+        stopAutoScroll();
+    }
+
+    function dropQuestion(event: DragEvent, target: QuestionDrop) {
+        if (!draggedQuestionId) return;
+        event.preventDefault();
+        placeQuestion(target);
+    }
 
     function generateId(prefix: string = "q") {
         return prefix + "_" + crypto.randomUUID().replaceAll("-", "");
@@ -34,6 +137,7 @@
         }
 
         sections.splice(index, 1);
+        movingQuestionId = null;
     }
 
     function moveSection(index: number, direction: -1 | 1) {
@@ -70,6 +174,8 @@
     function takeField(section: Section, rowIndex: number, index: number) {
         const row = section.rows[rowIndex];
         const [field] = row.splice(index, 1);
+
+        if (movingQuestionId === field.id) movingQuestionId = null;
 
         if (row.length === 0) {
             section.rows.splice(rowIndex, 1);
@@ -183,14 +289,17 @@
     }
 
     let errors = $derived(validateForm(schema, fileFields));
-    let questionCount = $derived(sections.reduce((count, section) => count + section.rows.flat().length, 0));
 </script>
 
+<svelte:window ondragover={trackDrag} ondrop={dropOutside} />
 
 <h1>Application Form Editor</h1>
 
-<p>{sections.length} {sections.length === 1 ? "section" : "sections"}, {questionCount} {questionCount === 1 ? "question" : "questions"}. Questions in the same row appear side by side.</p>
+{#if movingQuestionId}
+    <button type="button" onclick={() => movingQuestionId = null}>Cancel moving question</button>
+{/if}
 
+<div class="sections" bind:this={sectionsElement}>
 {#each sections as section, sectionIndex (sectionIndex)}
     <section class="section" aria-label="Section {sectionIndex + 1}">
         <h2>Section {sectionIndex + 1}</h2>
@@ -217,6 +326,18 @@
         {/each}
 
         {#each section.rows as row, rowIndex (rowIndex)}
+            {#if activeQuestionId}
+                {@const target = { kind: "row", sectionIndex, rowIndex } as const}
+                <button
+                    type="button"
+                    class="row-drop"
+                    class:active={activeDrop === dropKey(target)}
+                    aria-label="Place question in a new row before row {rowIndex + 1} in section {sectionIndex + 1}"
+                    onclick={() => placeQuestion(target)}
+                    ondragover={(event) => dragOver(event, target)}
+                    ondrop={(event) => dropQuestion(event, target)}
+                >New row here</button>
+            {/if}
             <div class="row" role="group" aria-label="Row {rowIndex + 1}">
                 <div class="row-head">
                     <span>Row {rowIndex + 1}</span>
@@ -247,9 +368,45 @@
                     <p>{error.message}</p>
                 {/each}
 
+                <div class="questions">
                 {#each row as field, index (field.id)}
-                    <fieldset>
+                    {#if activeQuestionId}
+                        {@const target = { kind: "column", sectionIndex, rowIndex, fieldIndex: index } as const}
+                        <button
+                            type="button"
+                            class="column-drop"
+                            class:active={activeDrop === dropKey(target)}
+                            aria-label="Place question before question {index + 1} in row {rowIndex + 1}, section {sectionIndex + 1}"
+                            onclick={() => placeQuestion(target)}
+                            ondragover={(event) => dragOver(event, target)}
+                            ondrop={(event) => dropQuestion(event, target)}
+                        >Place here</button>
+                    {/if}
+                    <fieldset class="question" class:moving={activeQuestionId === field.id}>
                         <legend>Question</legend>
+
+                        <span
+                            class="drag-handle"
+                            draggable="true"
+                            role="button"
+                            tabindex="0"
+                            aria-label="Move question {field.label || index + 1}"
+                            aria-pressed={movingQuestionId === field.id}
+                            title="Drag or select to move this question"
+                            onclick={() => toggleMoving(field.id)}
+                            onkeydown={(event) => selectHandle(event, field.id)}
+                            ondragstart={(event) => startDrag(event, field.id)}
+                            ondragend={endDrag}
+                        >
+                            <svg viewBox="0 0 12 18" aria-hidden="true" focusable="false">
+                                <circle cx="3" cy="3" r="1.5" />
+                                <circle cx="9" cy="3" r="1.5" />
+                                <circle cx="3" cy="9" r="1.5" />
+                                <circle cx="9" cy="9" r="1.5" />
+                                <circle cx="3" cy="15" r="1.5" />
+                                <circle cx="9" cy="15" r="1.5" />
+                            </svg>
+                        </span>
 
                         <label>
                             Question:
@@ -410,8 +567,34 @@
                         {/each}
                     </fieldset>
                 {/each}
+                {#if activeQuestionId}
+                    {@const target = { kind: "column", sectionIndex, rowIndex, fieldIndex: row.length } as const}
+                    <button
+                        type="button"
+                        class="column-drop"
+                        class:active={activeDrop === dropKey(target)}
+                        aria-label="Place question at the end of row {rowIndex + 1}, section {sectionIndex + 1}"
+                        onclick={() => placeQuestion(target)}
+                        ondragover={(event) => dragOver(event, target)}
+                        ondrop={(event) => dropQuestion(event, target)}
+                    >Place here</button>
+                {/if}
+                </div>
             </div>
         {/each}
+
+        {#if activeQuestionId}
+            {@const target = { kind: "row", sectionIndex, rowIndex: section.rows.length } as const}
+            <button
+                type="button"
+                class="row-drop"
+                class:active={activeDrop === dropKey(target)}
+                aria-label="Place question in a new row at the end of section {sectionIndex + 1}"
+                onclick={() => placeQuestion(target)}
+                ondragover={(event) => dragOver(event, target)}
+                ondrop={(event) => dropQuestion(event, target)}
+            >New row here</button>
+        {/if}
 
         <div class="section-actions">
             <button type="button" onclick={() => addField(section)}>
@@ -437,17 +620,25 @@
         </div>
     </section>
 {/each}
+</div>
 
 <button type="button" onclick={addSection}>
     + Add section
 </button>
 
 <style>
+    .sections {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        gap: 1.5rem;
+    }
+
     .section {
-        margin-bottom: 1.5rem;
-        padding: 1rem;
-        border: 1px solid var(--border);
+        min-width: 0;
+        padding: 1.5rem 2rem 2rem;
+        border: 0;
         border-radius: var(--radius-lg);
+        background: var(--card);
     }
 
     .section h2 {
@@ -458,8 +649,9 @@
     .row {
         margin: 1rem 0;
         padding: 0.75rem;
-        border: 1px dashed var(--border);
+        border: 1px solid var(--border);
         border-radius: var(--radius);
+        background: var(--surface);
     }
 
     .row-head,
@@ -473,5 +665,84 @@
     .row-head span {
         margin-right: auto;
         color: var(--text-muted);
+    }
+
+    .questions {
+        display: flex;
+        align-items: stretch;
+        gap: 0.5rem;
+        overflow-x: auto;
+        padding-top: 0.75rem;
+    }
+
+    .questions fieldset.question {
+        position: relative;
+        flex: 1 0 14rem;
+        min-width: 0;
+        margin: 0;
+        padding: 1rem;
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+        background: var(--surface);
+    }
+
+    .questions fieldset.question.moving {
+        outline: 2px solid var(--accent);
+    }
+
+    .drag-handle {
+        position: absolute;
+        top: 0.5rem;
+        right: 0.5rem;
+        display: grid;
+        place-items: center;
+        width: 2rem;
+        height: 2rem;
+        border-radius: var(--radius);
+        color: var(--text-muted);
+        cursor: grab;
+    }
+
+    .drag-handle:hover,
+    .drag-handle[aria-pressed="true"] {
+        background: var(--accent-soft);
+        color: var(--accent);
+    }
+
+    .drag-handle:active {
+        cursor: grabbing;
+    }
+
+    .drag-handle svg {
+        width: 0.75rem;
+        height: 1.125rem;
+        fill: currentColor;
+    }
+
+    .row-drop,
+    .column-drop {
+        border: 2px dashed var(--border);
+        border-radius: var(--radius);
+        background: var(--surface);
+        color: var(--text-muted);
+    }
+
+    .row-drop {
+        display: block;
+        width: 100%;
+        min-height: 2.5rem;
+        margin: 0.5rem 0;
+    }
+
+    .column-drop {
+        flex: 0 0 5rem;
+        min-height: 5rem;
+    }
+
+    .row-drop.active,
+    .column-drop.active {
+        border-color: var(--accent);
+        background: var(--bg);
+        color: var(--text);
     }
 </style>
