@@ -184,7 +184,7 @@
         {#if attached}
           <p class="attachment">
             <span>Attached file</span>
-            <a href={attached.href} download>{attached.filename}</a>
+            <a href={attached.href} target="_blank" rel="noopener">{attached.filename}</a>
           </p>
         {:else if text}
           <p class="attachment">A file is attached.</p>
@@ -221,6 +221,7 @@
         : field.type === "url"
         ? "url"
         : "text"}
+        autocomplete={field.type === "text" ? "off" : undefined}
         maxlength={field.type === "text" ? 255 : undefined}
         value={text}
         readonly={readonly}

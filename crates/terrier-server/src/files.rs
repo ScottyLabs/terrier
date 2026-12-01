@@ -546,10 +546,14 @@ async fn download_file(
         .get(&attachment.key)
         .await
         .map_err(ApiError::Internal)?;
+    let disposition = disposition(
+        &attachment.filename,
+        attachment.content_type == "application/pdf",
+    );
     Ok((
         [
             (CONTENT_TYPE, attachment.content_type),
-            (CONTENT_DISPOSITION, disposition(&attachment.filename)),
+            (CONTENT_DISPOSITION, disposition),
             (X_CONTENT_TYPE_OPTIONS, "nosniff".into()),
             (CACHE_CONTROL, "private, no-store".into()),
         ],
@@ -656,7 +660,7 @@ fn clean_filename(name: &str) -> String {
     }
 }
 
-fn disposition(filename: &str) -> String {
+fn disposition(filename: &str, inline: bool) -> String {
     let ascii: String = filename
         .chars()
         .map(|c| {
@@ -667,7 +671,8 @@ fn disposition(filename: &str) -> String {
             }
         })
         .collect();
-    format!("attachment; filename=\"{ascii}\"")
+    let mode = if inline { "inline" } else { "attachment" };
+    format!("{mode}; filename=\"{ascii}\"")
 }
 
 #[cfg(test)]
@@ -772,7 +777,7 @@ mod tests {
         assert_eq!(clean_filename("../../etc/passwd"), "passwd");
         assert_eq!(clean_filename(" \n "), "file");
         assert_eq!(
-            disposition("r\u{e9}sum\u{e9} \"final\".pdf"),
+            disposition("r\u{e9}sum\u{e9} \"final\".pdf", false),
             "attachment; filename=\"r_sum_ _final_.pdf\""
         );
     }

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount, tick } from "svelte";
+  import { api } from "$lib/api/client";
   import { ApplicationEditor } from "$lib/applications/editor.svelte";
   import { fetchApplication, OFFLINE } from "$lib/applications/requests";
   import ApplicantPage from "$lib/applications/ApplicantPage.svelte";
@@ -23,6 +24,8 @@
   let startAtReview = $state(false);
   let uploadsInFlight = $state(0);
   let signingIn = false;
+  let signingOut = $state(false);
+  let signOutError = $state<string | null>(null);
 
   const application = $derived(editor?.application ?? null);
   const status = $derived(editor?.status ?? null);
@@ -187,6 +190,31 @@
     }
   }
 
+  async function signOut() {
+    if (!editor || signingOut) return;
+    signingOut = true;
+    signOutError = null;
+
+    try {
+      if (editor.editable && editor.saveState !== "saved" && !(await editor.persist(false))) {
+        signOutError = "Save your changes before signing out.";
+        return;
+      }
+
+      const { response } = await api.POST("/api/auth/logout", {
+        params: { header: { "x-csrf-token": editor.session.csrfToken } },
+      });
+      if (!response.ok) throw new Error("Sign-out request failed");
+
+      editor = null;
+      signedOut = true;
+    } catch {
+      signOutError = "Couldn't sign out. Try again.";
+    } finally {
+      signingOut = false;
+    }
+  }
+
   async function viewApplication() {
     receipt = null;
     await tick();
@@ -237,6 +265,13 @@
     </div>
   {:else if editor}
     {@const hackathon = editor.hackathon}
+
+    <div class="account-actions">
+      <button type="button" class="secondary" disabled={signingOut || submitting || uploadsInFlight > 0} onclick={signOut}>
+        {signingOut ? "Signing out..." : "Sign out"}
+      </button>
+      {#if signOutError}<p role="alert">{signOutError}</p>{/if}
+    </div>
 
     {#snippet badge()}
       {#if application}
@@ -303,7 +338,9 @@
       {/if}
     {/snippet}
 
-    {#if receipt && application?.status === "pending"}
+    {#if signingOut}
+      <div class="sheet"><p role="status">Signing out...</p></div>
+    {:else if receipt && application?.status === "pending"}
       <section class="sheet receipt" aria-labelledby="receipt-heading">
         <span class="receipt-icon" aria-hidden="true"></span>
         <h1 id="receipt-heading" tabindex="-1" bind:this={receiptHeading}>
@@ -379,6 +416,11 @@
 </ApplicantPage>
 
 <style>
+  .account-actions {
+    margin-bottom: 1rem;
+    text-align: end;
+  }
+
   .intro-copy {
     margin: .5rem 0 0;
     color: var(--text-muted);
