@@ -1,3 +1,4 @@
+import { untrack } from "svelte";
 import { api } from "$lib/api/client";
 import type { components } from "$lib/api/schema";
 import type { Session } from "$lib/auth";
@@ -70,7 +71,7 @@ export class ApplicationEditor {
   autosave() {
     const current = canonicalAnswers(this.answers);
 
-    if (!this.editable) {
+    if (!untrack(() => this.editable)) {
       return;
     }
 
@@ -198,6 +199,7 @@ export class ApplicationEditor {
 
       if (error.code !== "stale_revision") {
         this.notice = error.message;
+        this.saveState = "failed";
       } else if (asSubmission) {
         this.submitNotice =
           "This application changed in another tab or window. Review your answers and submit again.";
