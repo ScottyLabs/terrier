@@ -3,6 +3,8 @@
   import { page } from "$app/state";
   import { api } from "$lib/api/client";
   import type { components } from "$lib/api/schema";
+  import { updateApplication, withStatus } from "$lib/applications/list";
+  import ApplicationReview from "$lib/components/organizer/ApplicationReview.svelte";
 
   type Application = components["schemas"]["Application"];
   type Field = components["schemas"]["Field"];
@@ -14,6 +16,7 @@
 
   const slug = $derived(page.params.slug ?? "");
   const status = $derived(page.url.searchParams.get("status") ?? "");
+  const visible = $derived(applications && withStatus(applications, status));
 
   const messages: Record<number, string> = {
     400: "That status filter isn't valid.",
@@ -50,8 +53,40 @@
     void goto(url, { replaceState: true, keepFocus: true, noScroll: true });
   }
 
+  let statusFilter: HTMLSelectElement | undefined = $state();
+  let reviewDialog: HTMLDialogElement | undefined = $state();
+  let selected = $state<string | null>(null);
+  let deciding = $state(false);
+  let pressedBackdrop = false;
+
+  function openReview(event: MouseEvent, userId: string) {
+    // Let modified clicks open the full page in a new tab or window.
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+
+    event.preventDefault();
+    selected = userId;
+    reviewDialog?.showModal();
+  }
+
+  function closeReview() {
+    if (!deciding) reviewDialog?.close();
+  }
+
+  function reviewClosed() {
+    // The close event arrives late, so the dialog may already show another applicant.
+    if (reviewDialog?.open) return;
+
+    // The browser returns focus to the applicant's link unless the filter now hides it.
+    if (!visible?.some((application) => application.user_id === selected)) {
+      statusFilter?.focus({ preventScroll: true });
+    }
+
+    selected = null;
+  }
+
   // Questions organizers can add to the CSV. Name, email and status are always included.
   let questions = $state<Field[]>([]);
+  let confirmationDeadline = $state<string | null>(null);
   let chosen = $state<string[]>([]);
   let exporting = $state(false);
   let exportError = $state<string | null>(null);
@@ -62,6 +97,7 @@
       .GET("/api/hackathons/{slug}", { params: { path: { slug } } })
       .then(({ data }) => {
         if (data) {
+          confirmationDeadline = data.settings.confirmation_deadline ?? null;
           questions = (data.settings.application_schema.sections ?? [])
             .flatMap((section) => section.rows.flat())
             .filter((field) => field.type !== "file" && field.type !== "display_text");
@@ -114,7 +150,7 @@
 
 <label class="filter">
   Status
-  <select value={status} onchange={filter}>
+  <select bind:this={statusFilter} value={status} onchange={filter}>
     <option value="">All submitted</option>
     {#each statuses as option (option)}
       <option value={option}>{option[0].toUpperCase() + option.slice(1)}</option>
@@ -139,9 +175,9 @@
 
 {#if failure}
   <p role="alert">{failure}</p>
-{:else if applications === null}
+{:else if visible === null}
   <p role="status">Loading applications...</p>
-{:else if applications.length === 0}
+{:else if visible.length === 0}
   <p role="status">
     {status ? `No ${status} applications.` : "No submitted applications yet."}
   </p>
@@ -157,10 +193,14 @@
         </tr>
       </thead>
       <tbody>
-        {#each applications as application (application.id)}
+        {#each visible as application (application.id)}
           <tr>
-            <td><a href="{application.user_id}/">{application.applicant.display_name}</a></td>
-            <td>{application.applicant.email}</td>
+            <td>
+              <a href="{application.user_id}/" onclick={(event) => openReview(event, application.user_id)}>
+                {application.applicant.display_name}
+              </a>
+            </td>
+            <td><span class="email">{application.applicant.email}</span></td>
             <td class="status">{application.status}</td>
             <td>{application.submitted_at ? formatTime(application.submitted_at) : ""}</td>
           </tr>
@@ -169,6 +209,44 @@
     </table>
   </div>
 {/if}
+
+<!-- Only a click that starts on the backdrop closes the dialog, so selecting text past its edge doesn't. -->
+<dialog
+  bind:this={reviewDialog}
+  class="review"
+  aria-label="Application review"
+  oncancel={(event) => {
+    if (deciding) event.preventDefault();
+  }}
+  onclose={reviewClosed}
+  onpointerdown={(event) => {
+    pressedBackdrop = event.target === reviewDialog;
+  }}
+  onclick={(event) => {
+    if (pressedBackdrop && event.target === reviewDialog) closeReview();
+  }}
+>
+  <div class="panel">
+    {#if selected}
+      <div class="review-bar">
+        <a href="{selected}/">Open full page</a>
+        <button type="button" class="secondary" disabled={deciding} onclick={closeReview}>Close</button>
+      </div>
+      {#key selected}
+        <ApplicationReview
+          {slug}
+          userId={selected}
+          heading="h2"
+          {confirmationDeadline}
+          bind:deciding
+          onchange={(changed) => {
+            if (applications) applications = updateApplication(applications, changed);
+          }}
+        />
+      {/key}
+    {/if}
+  </div>
+</dialog>
 
 <style>
   .filter {
@@ -248,12 +326,79 @@
     font-variant-numeric: tabular-nums;
   }
 
+  tbody tr {
+    position: relative;
+  }
+
+  tbody tr:hover {
+    background: var(--border);
+  }
+
   td a {
     color: var(--text);
     font-weight: 600;
   }
 
+  /* The name link covers its whole row, except the email so it can be selected. */
+  td a::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+  }
+
+  .email {
+    position: relative;
+    z-index: 1;
+  }
+
   .status {
     text-transform: capitalize;
+  }
+
+  /* The panel scrolls and fills the dialog, so clicks on the dialog itself are on the backdrop. */
+  .review {
+    box-sizing: border-box;
+    width: min(56rem, calc(100vw - 2rem));
+    max-width: none;
+    max-height: none;
+    padding: 0;
+    overflow: hidden;
+    border: none;
+    border-radius: var(--radius-lg);
+    background: var(--bg);
+    color: var(--text);
+  }
+
+  .review::backdrop {
+    background: var(--backdrop);
+  }
+
+  .panel {
+    box-sizing: border-box;
+    max-height: calc(100dvh - 2rem);
+    padding: 2rem;
+    overflow-y: auto;
+  }
+
+  .review-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+  }
+
+  .review-bar a {
+    color: var(--text);
+  }
+
+  /* Keep the table's scroll position while the pop-up is open. */
+  :global(html:has(dialog.review[open])) {
+    overflow: hidden;
+  }
+
+  @media (max-width: 40rem) {
+    .panel {
+      padding: 1rem;
+    }
   }
 </style>
