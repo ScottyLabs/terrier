@@ -56,4 +56,4 @@ Health, auth status, login, callback, and logout remain outside the application 
 
 See [API routes and policies](/guides/api-routes/) for the own-profile policy, route registration, shared errors, and typed client usage.
 
-Applicants can start with university sign-in or open **University not found?** to continue with Google. Terrier sends the provider choice to the Keycloak realm using the configured `university` and `google` broker aliases. The Keycloak account identifies the applicant. Applicants who switch providers need to link both identities to the same Keycloak account to keep access to their application.
+Opening the application while signed out goes straight to university sign-in, using the realm's `university` broker alias. If a search on the university picker finds nothing, the picker offers Google, and Keycloak continues with the `google` alias.

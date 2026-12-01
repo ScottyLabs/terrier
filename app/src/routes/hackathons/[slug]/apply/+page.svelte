@@ -25,7 +25,7 @@
   let startAtReview = $state(false);
   let uploadsInFlight = $state(0);
   let signingIn = false;
-  let refreshingSession = false;
+  let redirecting = $state(false);
   let signingOut = $state(false);
   let signOutError = $state<string | null>(null);
   let confirmWithdrawal = $state(false);
@@ -97,14 +97,6 @@
   }
 
   function visibility() {
-    // The university picker opens in another tab, so check for a new session when this one is shown again.
-    if (signedOut && !loading && !refreshingSession && document.visibilityState === "visible") {
-      refreshingSession = true;
-      void load(true).finally(() => (refreshingSession = false));
-
-      return;
-    }
-
     if (!editor?.editable || editor.signedOut) {
       return;
     }
@@ -127,8 +119,7 @@
     };
   });
 
-  /** `background` is a recheck of an already-visible page, so a failure must not replace it with an error. */
-  async function load(background = false) {
+  async function load() {
     const slug = page.params.slug ?? "";
 
     if (!slug) {
@@ -142,7 +133,8 @@
       const session = await loadSession();
 
       if (!session) {
-        signedOut = true;
+        redirecting = true;
+        location.replace(loginUrl("university"));
 
         return;
       }
@@ -161,9 +153,7 @@
       startAtReview = found.application?.status === "pending";
       editor.restoreUnsaved();
     } catch {
-      if (!background) {
-        problem = OFFLINE;
-      }
+      problem = OFFLINE;
     } finally {
       loading = false;
     }
@@ -296,7 +286,7 @@
 </script>
 
 <ApplicantPage hackathonName={editor?.hackathon.settings.name} wide={Boolean(editor?.editable && !receipt)}>
-  {#if loading}
+  {#if loading || redirecting}
     <div class="sheet">
       <p role="status">Loading your application...</p>
     </div>
@@ -308,13 +298,10 @@
     <div class="sheet">
       <h1>Apply</h1>
       <p>
-        <a href={loginUrl("university")} target="_blank" rel="external noopener">Sign in with your university</a>
-        to start or continue your application.
+        You're signed out.
+        <a href={loginUrl("university")} rel="external" onclick={() => (signingIn = true)}>Sign in</a>
+        to continue your application.
       </p>
-      <details>
-        <summary>University not found?</summary>
-        <p><a href={loginUrl("google")} rel="external" onclick={() => (signingIn = true)}>Continue with Google</a></p>
-      </details>
     </div>
   {:else if editor}
     {@const hackathon = editor.hackathon}
