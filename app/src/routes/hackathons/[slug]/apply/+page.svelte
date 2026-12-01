@@ -25,6 +25,7 @@
   let startAtReview = $state(false);
   let uploadsInFlight = $state(0);
   let signingIn = false;
+  let refreshingSession = false;
   let signingOut = $state(false);
   let signOutError = $state<string | null>(null);
   let confirmWithdrawal = $state(false);
@@ -96,6 +97,14 @@
   }
 
   function visibility() {
+    // The university picker opens in another tab, so check for a new session when this one is shown again.
+    if (signedOut && !loading && !refreshingSession && document.visibilityState === "visible") {
+      refreshingSession = true;
+      void load(true).finally(() => (refreshingSession = false));
+
+      return;
+    }
+
     if (!editor?.editable || editor.signedOut) {
       return;
     }
@@ -118,7 +127,8 @@
     };
   });
 
-  async function load() {
+  /** `background` is a recheck of an already-visible page, so a failure must not replace it with an error. */
+  async function load(background = false) {
     const slug = page.params.slug ?? "";
 
     if (!slug) {
@@ -137,6 +147,8 @@
         return;
       }
 
+      signedOut = false;
+
       const found = await fetchApplication(slug, session.user.id);
 
       if (found.hackathon === null) {
@@ -149,7 +161,9 @@
       startAtReview = found.application?.status === "pending";
       editor.restoreUnsaved();
     } catch {
-      problem = OFFLINE;
+      if (!background) {
+        problem = OFFLINE;
+      }
     } finally {
       loading = false;
     }
@@ -294,7 +308,7 @@
     <div class="sheet">
       <h1>Apply</h1>
       <p>
-        <a href={loginUrl("university")} rel="external" onclick={() => (signingIn = true)}>Sign in with your university</a>
+        <a href={loginUrl("university")} target="_blank" rel="external noopener">Sign in with your university</a>
         to start or continue your application.
       </p>
       <details>
