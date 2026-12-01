@@ -235,3 +235,129 @@ async fn setup_rejects_malformed_application_forms() -> anyhow::Result<()> {
 
     app.close().await
 }
+
+#[tokio::test]
+async fn application_managers_can_edit_only_the_form() -> anyhow::Result<()> {
+    let app = TestApp::new().await?;
+    let admin = app.login("instance-admin").await?;
+    let manager = app.login("application-manager").await?;
+    let judge = app.login("judging-manager").await?;
+    let resource = "/api/hackathons/test-hackathon";
+    let settings = json!({
+        "name": "Test Hackathon",
+        "description": "A test event",
+        "location": "Campus",
+        "contact_email": "events@example.com",
+        "max_team_size": 4,
+        "max_participants": 120,
+        "application_deadline": "2027-01-01T00:00:00Z",
+        "team_formation_deadline": "2027-01-02T00:00:00Z",
+        "submission_deadline": "2027-01-03T00:00:00Z",
+        "application_schema": {"sections": []}
+    });
+    let response = app
+        .send(
+            admin
+                .authorize(Request::post("/api/hackathons"))
+                .header(CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({"slug": "test-hackathon", "settings": settings}).to_string(),
+                ))?,
+        )
+        .await?;
+    assert_eq!(response.status(), StatusCode::CREATED);
+
+    for (user, capability) in [
+        (&manager, "application_management"),
+        (&judge, "judging_management"),
+    ] {
+        let response = app
+            .send(
+                admin
+                    .authorize(Request::post(format!("{resource}/organizers")))
+                    .header(CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        json!({
+                            "user_id": user.user_id.to_string(),
+                            "capabilities": [capability]
+                        })
+                        .to_string(),
+                    ))?,
+            )
+            .await?;
+        assert_eq!(response.status(), StatusCode::CREATED);
+    }
+
+    let read_hackathon = async || -> anyhow::Result<Value> {
+        let response = app
+            .send(Request::get(resource).body(Body::empty())?)
+            .await?;
+        let public: Value = serde_json::from_slice(&to_bytes(response.into_body(), 4096).await?)?;
+        Ok(public)
+    };
+    let patch = async |actor: &common::TestSession, body: Value| {
+        app.send(
+            actor
+                .authorize(Request::patch(resource))
+                .header(CONTENT_TYPE, "application/json")
+                .body(Body::from(body.to_string()))?,
+        )
+        .await
+    };
+
+    let before = read_hackathon().await?;
+    let version = before["version"].clone();
+    let form = json!({"sections": [{"title": "About you", "rows": []}]});
+
+    // Changing the form alone is allowed for application managers, not for other organizers.
+    let mut form_only = settings.clone();
+    form_only["application_schema"] = form.clone();
+    let body = json!({"version": version, "settings": form_only});
+    assert_eq!(
+        patch(&judge, body.clone()).await?.status(),
+        StatusCode::FORBIDDEN
+    );
+
+    // Any other setting, or deactivating the hackathon, stays admin-only.
+    let mut also_team_size = form_only.clone();
+    also_team_size["max_team_size"] = json!(5);
+    assert_eq!(
+        patch(
+            &manager,
+            json!({"version": version, "settings": also_team_size})
+        )
+        .await?
+        .status(),
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        patch(&manager, json!({"version": version, "is_active": false}))
+            .await?
+            .status(),
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        patch(
+            &manager,
+            json!({"version": version, "settings": form_only, "is_active": false})
+        )
+        .await?
+        .status(),
+        StatusCode::FORBIDDEN
+    );
+    let untouched = read_hackathon().await?;
+    assert_eq!(untouched["version"], version);
+    assert_eq!(untouched["settings"]["max_team_size"], 4);
+
+    let response = patch(&manager, body.clone()).await?;
+    assert_eq!(response.status(), StatusCode::OK);
+    let saved: Value = serde_json::from_slice(&to_bytes(response.into_body(), 4096).await?)?;
+    assert_eq!(saved["settings"]["application_schema"], form);
+    assert_eq!(saved["settings"]["max_team_size"], 4);
+    assert_ne!(saved["version"], version);
+
+    // A stale copy is a conflict, not a permission error.
+    assert_eq!(patch(&manager, body).await?.status(), StatusCode::CONFLICT);
+
+    app.close().await
+}

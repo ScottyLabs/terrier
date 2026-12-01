@@ -21,7 +21,9 @@ use crate::{
     audited,
     auth::{
         current_user::CurrentUser,
-        policy::{Auth, InstanceAdmin, ManageOrganizers, active_hackathon, ensure_manager},
+        policy::{
+            Auth, EditHackathon, HackathonAccess, InstanceAdmin, active_hackathon, hackathon_access,
+        },
     },
     entities::{
         hackathon, organizer,
@@ -114,6 +116,19 @@ impl Settings {
             return Err(ApiError::Validation(errors));
         }
         Ok(())
+    }
+
+    /// Whether everything except the application form and its upload rules equals `current`.
+    fn matches_except_form(&self, current: &hackathon::Model) -> bool {
+        self.name == current.name
+            && self.description == current.description
+            && self.location == current.location
+            && self.contact_email == current.contact_email
+            && self.max_team_size == current.max_team_size
+            && self.max_participants == current.max_participants
+            && self.application_deadline == current.application_deadline
+            && self.team_formation_deadline == current.team_formation_deadline
+            && self.submission_deadline == current.submission_deadline
     }
 
     fn apply(self, model: &mut hackathon::ActiveModel) -> Result<(), ApiError> {
@@ -279,7 +294,7 @@ async fn read(
         (status = 404, body = ErrorResponse), (status = 409, body = ErrorResponse),
         (status = 422, body = ErrorResponse), (status = 500, body = ErrorResponse)))]
 async fn update(
-    auth: Auth<ManageOrganizers>,
+    auth: Auth<EditHackathon>,
     user: CurrentUser,
     audit: Audit,
     input: Result<Json<UpdateHackathon>, JsonRejection>,
@@ -297,7 +312,7 @@ async fn update(
     let id = auth.data.id;
     let user_id = user.user().id;
     let saved = audited!(audit, Scope::HackathonExclusive(id), |db| {
-        ensure_manager(db, user_id, id).await?;
+        let access = hackathon_access(db, user_id, id).await?;
         let current = hackathon::Entity::find_by_id(id)
             .filter(hackathon::Column::IsActive.eq(true))
             .one(db)
@@ -307,6 +322,17 @@ async fn update(
             return Err(ApiError::Stale(
                 "The settings changed. Reload before saving.".into(),
             ));
+        }
+        if access != HackathonAccess::Admin {
+            // Checked after the version, so a form editor whose copy is stale gets a conflict rather than a permission error for settings someone else just changed.
+            let form_only = input.is_active.is_none()
+                && input
+                    .settings
+                    .as_ref()
+                    .is_some_and(|settings| settings.matches_except_form(&current));
+            if !form_only {
+                return Err(ApiError::Forbidden);
+            }
         }
         let mut model: hackathon::ActiveModel = current.into();
         if let Some(settings) = input.settings {

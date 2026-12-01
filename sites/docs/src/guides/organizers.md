@@ -26,10 +26,10 @@ x-csrf-token: <csrf-token>
 
 The `user_id` is the Terrier user's UUID. Supported capabilities are:
 
-- `application_management`
+- `application_management`: manage applications and edit the application form and its upload rules
 - `judging_management`
 - `sponsorship_management`
-- `hackathon_admin`
+- `hackathon_admin`: full control, including every hackathon setting, deactivation, and managing organizers
 
 ### Response
 

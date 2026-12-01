@@ -287,11 +287,21 @@ impl Policy<AppState> for InstanceAdmin {
     }
 }
 
-pub(crate) async fn ensure_manager(
+/// What a caller may change about a hackathon's setup.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum HackathonAccess {
+    /// Full control: every setting, plus deactivating the hackathon.
+    Admin,
+    /// May edit the application form and its upload rules, nothing else.
+    ApplicationManager,
+}
+
+/// Resolves the caller's setup access from their active role and organizer grant.
+pub(crate) async fn hackathon_access(
     db: &impl ConnectionTrait,
     user: Uuid,
     event: Uuid,
-) -> Result<(), ApiError> {
+) -> Result<HackathonAccess, ApiError> {
     let membership = user_hackathon_role::Entity::find_by_id((user, event))
         .filter(user_hackathon_role::Column::IsActive.eq(true))
         .one(db)
@@ -300,10 +310,49 @@ pub(crate) async fn ensure_manager(
         .filter(organizer::Column::IsActive.eq(true))
         .one(db)
         .await?;
-    if membership.is_none()
-        || !grant.is_some_and(|grant| grant.capabilities.contains(&Capability::HackathonAdmin))
-    {
+    let (Some(_), Some(grant)) = (membership, grant) else {
         return Err(ApiError::Forbidden);
+    };
+    if grant.capabilities.contains(&Capability::HackathonAdmin) {
+        Ok(HackathonAccess::Admin)
+    } else if grant
+        .capabilities
+        .contains(&Capability::ApplicationManagement)
+    {
+        Ok(HackathonAccess::ApplicationManager)
+    } else {
+        Err(ApiError::Forbidden)
     }
-    Ok(())
+}
+
+/// Requires full administrative access to the hackathon.
+pub(crate) async fn ensure_manager(
+    db: &impl ConnectionTrait,
+    user: Uuid,
+    event: Uuid,
+) -> Result<(), ApiError> {
+    match hackathon_access(db, user, event).await? {
+        HackathonAccess::Admin => Ok(()),
+        HackathonAccess::ApplicationManager => Err(ApiError::Forbidden),
+    }
+}
+
+/// Anyone who may change some part of the hackathon's setup. The handler narrows what they may change using `hackathon_access`.
+pub struct EditHackathon;
+
+impl Policy<AppState> for EditHackathon {
+    type Output = hackathon::Model;
+    type Error = ApiError;
+
+    async fn check(parts: &mut Parts, state: &AppState) -> Result<Self::Output, Self::Error> {
+        let user = CurrentUser::from_request_parts(parts, state).await?;
+
+        let Path(HackathonPath { slug }) = Path::<HackathonPath>::from_request_parts(parts, state)
+            .await
+            .map_err(|_error| ApiError::BadRequest("Invalid hackathon slug.".into()))?;
+
+        let hackathon = active_hackathon(&state.db, &slug).await?;
+        hackathon_access(&state.db, user.user().id, hackathon.id).await?;
+        Ok(hackathon)
+    }
 }
