@@ -290,6 +290,10 @@
   }
 </script>
 
+<svelte:head>
+  <title>{settings?.name ?? "Terrier"}</title>
+</svelte:head>
+
 <ApplicantPage hackathonName={settings?.name} wide={Boolean(editor?.editable && !receipt)}>
   {#if loading}
     <div class="sheet">
