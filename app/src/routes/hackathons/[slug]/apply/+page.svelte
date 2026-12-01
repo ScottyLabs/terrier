@@ -341,7 +341,7 @@
     {#snippet details()}
       <section class="status" aria-label="Application status">
         {#if !application}
-          <p>You have not started this application yet.</p>
+          <p>Your application hasn't been saved yet.</p>
         {:else if application.status === "pending"}
           <p>Submitted {date(application.submitted_at)}.</p>
         {:else if application.status === "accepted"}

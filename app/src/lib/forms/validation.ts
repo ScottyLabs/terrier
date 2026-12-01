@@ -5,6 +5,8 @@ export function wordCount(text: string) {
   return text.match(/[^\p{White_Space}]+/gu)?.length ?? 0;
 }
 
+const site = (host: string) => host.toLowerCase().replace(/^www\./u, "");
+
 export function textAnswerError(field: Field, text: string): string | undefined {
   if (!text.trim()) return undefined;
 
@@ -33,8 +35,8 @@ export function textAnswerError(field: Field, text: string): string | undefined 
       return "Enter a link starting with https://.";
     }
     const hostname = field.link_rules?.hostname ?? "";
-    if (hostname && hostname.toLowerCase() !== link.hostname.toLowerCase()) {
-      return `Enter a link on ${hostname}.`;
+    if (hostname && site(hostname) !== site(link.hostname)) {
+      return `Enter a link on ${site(hostname)}.`;
     }
   }
 

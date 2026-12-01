@@ -559,9 +559,9 @@ impl Field {
             if let Some(hostname) = &rules.hostname
                 && !link
                     .host_str()
-                    .is_some_and(|host| host.eq_ignore_ascii_case(hostname))
+                    .is_some_and(|host| site(host) == site(hostname))
             {
-                return Err(format!("Enter a link on {hostname}."));
+                return Err(format!("Enter a link on {}.", site(hostname)));
             }
         }
         self.check_type(answer, submit).map_err(str::to_owned)
@@ -689,6 +689,11 @@ fn is_email(text: &str) -> bool {
         && !domain.ends_with('.')
         && !text.chars().any(char::is_whitespace)
         && !domain.contains('@')
+}
+
+fn site(host: &str) -> String {
+    let host = host.to_ascii_lowercase();
+    host.strip_prefix("www.").map(str::to_owned).unwrap_or(host)
 }
 
 #[cfg(test)]
