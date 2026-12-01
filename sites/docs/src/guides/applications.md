@@ -36,7 +36,7 @@ const { data, error } = await api.PUT("/api/hackathons/{slug}/applications/{user
 - `version` is the `version` of the application your answers are based on. Omit it for the first save. Every change, including a file upload, increases the version, so send the one from your latest response.
 - Repeating a save that changes nothing succeeds with any version and does not create another revision, so a retry after a lost response is safe.
 
-Answers are checked against the hackathon's [application form](hackathon-setup.md#application-form-format), read from `settings.application_schema` of `GET /api/hackathons/{slug}`. Every answer must match its question's type. A draft may leave questions blank; `null`, empty text and empty lists count as blank, while `false` and `0` are answers. Submitting also requires every required question.
+Answers are checked against the hackathon's [application form](hackathon-setup.md#application-form-format), read from `settings.application_schema` of `GET /api/hackathons/{slug}`. Every answer must match its question's type. A draft may leave questions blank; `null`, empty text and empty lists count as blank, while `false` and `0` are answers. Submitting also requires every required question. Questions with an `identity` link are saved with the applicant's sign-in value whenever their account has one, replacing whatever was sent.
 
 Organizers can edit the form after people start applying. Keep answers to removed questions unchanged in `data`; they are saved and submitted with the rest, but a new or changed answer to a question that is not on the form is rejected. A draft may also keep an unchanged answer that no longer fits an edited question, such as a removed option, but submitting requires a valid answer.
 
@@ -90,7 +90,7 @@ The server checks the file's contents, not its name, against the accepted types,
 | Application manager or admin | Submitted applications; never drafts |
 | Other organizers | Accepted applications with confirmed attendance only |
 
-An application outside your view returns 404. `status` is `null` for a draft. `files` lists uploads you may download, with `submitted` set once a submitted revision uses the file. Timestamps are RFC 3339 strings.
+An application outside your view returns 404. `status` is `null` for a draft. `applicant` holds the applicant's account `email`, `display_name`, `given_name` and `family_name`, kept in sync with their sign-in. `files` lists uploads you may download, with `submitted` set once a submitted revision uses the file. Timestamps are RFC 3339 strings.
 
 ## List applications
 

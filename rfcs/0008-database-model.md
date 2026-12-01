@@ -3,7 +3,7 @@
 - **Status:** Accepted
 - **Author(s):** @kritdass, @anish, @amzoeee
 - **Created:** 2026-03-28
-- **Updated:** 2026-11-21
+- **Updated:** 2026-12-01
 
 ## Overview
 
@@ -45,6 +45,11 @@ erDiagram
         String email
         String display_name
         JSONB profile_data
+        NullableString given_name
+        NullableString family_name
+        NullableString school
+        NullableString eduperson_principal_name
+        StringArray eduperson_scoped_affiliation
         Int version
     }
 
@@ -348,6 +353,7 @@ The reconciliation migration stops on populated legacy domain tables that need e
 ### Fields and Integrity Rules
 
 - User.profile_data holds global defaults. UserHackathonRole.profile_data and directory_opt_in hold hackathon-specific answers and publication consent. Organizer.capabilities holds additive responsibilities; UserHackathonRole remains the single primary-role classification. Primary organizer grants ordinary organizer access; management/admin implications are checked centrally. Existing organizer rows do not automatically become admins.
+- User.email, given_name, family_name, school, eduperson_principal_name and eduperson_scoped_affiliation mirror the latest validated ID token on every login; a claim missing from that login clears its column. display_name stays locally editable. Application form questions linked to email, given_name, family_name or school are saved with the account's value whenever the account has one.
 - Application holds draft_data separately from submitted data, current decision metadata, references to the submitted/reviewed audit snapshots, and attendance state/deadline. Autosave never replaces submitted or reviewed evidence. A permitted submitted edit preserves the earlier decision and highlights changes since review.
 - TeamMember represents both pending requests and active membership. Keep its team/user key and add a partial unique user/hackathon key for pending or active status. This enforces one team, one pending request and their mutual exclusion. Leader flags require active membership; at most one active leader/team is enforced by a partial unique key, and transactions require exactly one for nonempty active teams. Oldest current joined_at succeeds a departing leader, with user UUID tie-breaker; last departure deactivates the team without withdrawing its project.
 - Require unique User issuer/subject, Hackathon slug, Application user/hackathon, Project team/hackathon, EventCheckIn event/user and ReimbursementApplication application/category_key. Retain identities across deactivation/restoration. Same-hackathon composite FKs protect relational membership, event/project/track, sponsor and judging links.

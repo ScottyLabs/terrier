@@ -5,7 +5,7 @@ use serde_json::{Map, Value};
 use utoipa::ToSchema;
 use uuid::Uuid;
 
-use crate::files::FileFields;
+use crate::{entities::user, files::FileFields};
 
 const SHORT_TEXT_LIMIT: usize = 255;
 const LONG_TEXT_LIMIT: usize = 10_000;
@@ -56,6 +56,39 @@ pub struct Field {
     /// Show this item only when an earlier choice or checkbox matches.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub show_when: Option<VisibilityRule>,
+    /// Fills this answer from the applicant's sign-in and locks it when their account has the value
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub identity: Option<IdentityField>,
+}
+
+/// A sign-in value a question can be filled from.
+/// `email` needs an email question and the others need a short text question.
+/// Only university sign-in provides `school`.
+#[derive(Clone, Copy, PartialEq, Deserialize, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum IdentityField {
+    GivenName,
+    FamilyName,
+    Email,
+    School,
+}
+
+impl IdentityField {
+    fn question_type(self) -> FieldType {
+        match self {
+            Self::Email => FieldType::Email,
+            Self::GivenName | Self::FamilyName | Self::School => FieldType::Text,
+        }
+    }
+
+    fn value(self, user: &user::Model) -> Option<&str> {
+        match self {
+            Self::GivenName => user.given_name.as_deref(),
+            Self::FamilyName => user.family_name.as_deref(),
+            Self::Email => Some(&user.email),
+            Self::School => user.school.as_deref(),
+        }
+    }
 }
 
 #[derive(Clone, Deserialize, Serialize, ToSchema)]
@@ -317,6 +350,15 @@ impl Form {
                     );
                 }
             }
+            if let Some(identity) = field.identity
+                && field.kind != identity.question_type()
+            {
+                errors.insert(
+                    at("identity"),
+                    "Link email to an email question and names or school to a short text question."
+                        .into(),
+                );
+            }
             if let Some(rules) = &field.link_rules {
                 if field.kind != FieldType::Url {
                     errors.insert(
@@ -406,6 +448,15 @@ impl Form {
             }
         }
         hidden
+    }
+
+    /// Sets answers to questions linked to sign-in values the account has
+    pub fn apply_identity(&self, answers: &mut Map<String, Value>, user: &user::Model) {
+        for (_, field) in self.fields() {
+            if let Some(value) = field.identity.and_then(|identity| identity.value(user)) {
+                answers.insert(field.id.clone(), Value::String(value.to_owned()));
+            }
+        }
     }
 
     /// Removes answers to currently hidden questions from a submission.
@@ -1011,5 +1062,21 @@ mod tests {
         assert_eq!(keys(form.check(&submitted, &stored, true)), ["shirt"]);
         let changed = answers(json!({"shirt": "xxl"}));
         assert_eq!(keys(form.check(&changed, &stored, false)), ["shirt"]);
+    }
+
+    #[test]
+    fn identity_links_need_a_matching_question_type() {
+        let parse = |kind: &str, identity: &str| {
+            Form::parse(&json!({"sections": [{"title": "About you", "rows": [[
+                {"id": "answer", "label": "Answer", "type": kind, "required": false,
+                 "identity": identity}
+            ]]}]}))
+        };
+        assert!(parse("text", "given_name").is_ok());
+        assert!(parse("text", "school").is_ok());
+        assert!(parse("email", "email").is_ok());
+        let errors = parse("text", "email").err().unwrap_or_default();
+        assert_eq!(keys(errors), ["sections[0].rows[0][0].identity"]);
+        assert!(parse("long_text", "family_name").is_err());
     }
 }

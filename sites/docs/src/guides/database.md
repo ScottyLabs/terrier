@@ -33,7 +33,7 @@ Most records have UUID primary keys. Link tables often use a pair of IDs as thei
 
 Composite foreign keys enforce matching hackathon scope. Retained records keep their uniqueness keys; deactivation does not free them for duplicate resources.
 
-A user's Terrier UUID is independent of their provider identity. The unique `(oidc_issuer, oidc_subject)` pair identifies a login; email is not an identity key. Login synchronizes email while preserving the UUID and locally edited display name. Instance admin identities are configured outside the database, as described in [Authentication](authentication.md).
+A user's Terrier UUID is independent of their provider identity. The unique `(oidc_issuer, oidc_subject)` pair identifies a login; email is not an identity key. Login synchronizes email, first and last name, school, ePPN and scoped affiliations while preserving the UUID and locally edited display name. Instance admin identities are configured outside the database, as described in [Authentication](authentication.md).
 
 Some tables have JSONB fields for form answers or configurable data. Those fields still need validation against the relevant form or API schema; JSON storage does not validate their contents for you.
 

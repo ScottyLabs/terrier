@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 use anyhow::Context;
 
@@ -23,13 +23,16 @@ use uuid::Uuid;
 use crate::{
     audit::{Audit, Scope},
     audited,
-    auth::policy::{
-        Applicant, ApplicationAccess, Auth, ListApplications, OwnApplication, ReadApplication,
+    auth::{
+        current_user::CurrentUser,
+        policy::{
+            Applicant, ApplicationAccess, Auth, ListApplications, OwnApplication, ReadApplication,
+        },
     },
     entities::{
         application, audit_event, hackathon,
         sea_orm_active_enums::{self as db_enum, HackathonRole},
-        user_hackathon_role,
+        user, user_hackathon_role,
     },
     error::ApiError,
     files::{
@@ -66,6 +69,7 @@ pub fn routes() -> Router<AppState> {
 struct Application {
     id: String,
     user_id: String,
+    applicant: ApplicantIdentity,
     /// `pending`, `accepted`, `rejected`, `waitlisted` or `withdrawn`; `null` while still a draft.
     status: Option<String>,
     /// The latest submitted revision, keyed by question `id`. Empty until the first submission.
@@ -85,12 +89,37 @@ struct Application {
     files: Vec<FileInfo>,
 }
 
+/// The applicant's account, kept in sync with their sign-in
+#[derive(Serialize, ToSchema)]
+struct ApplicantIdentity {
+    email: String,
+    display_name: String,
+    given_name: Option<String>,
+    family_name: Option<String>,
+}
+
+impl From<&user::Model> for ApplicantIdentity {
+    fn from(user: &user::Model) -> Self {
+        Self {
+            email: user.email.clone(),
+            display_name: user.display_name.clone(),
+            given_name: user.given_name.clone(),
+            family_name: user.family_name.clone(),
+        }
+    }
+}
+
 impl Application {
-    fn view(model: application::Model, access: ApplicationAccess) -> Result<Self, ApiError> {
+    fn view(
+        model: application::Model,
+        applicant: &user::Model,
+        access: ApplicationAccess,
+    ) -> Result<Self, ApiError> {
         Ok(Self {
             files: visible_files(&model, access)?,
             id: model.id.to_string(),
             user_id: model.user_id.to_string(),
+            applicant: applicant.into(),
             status: model.status.map(|status| status.to_value()),
             data: model.data,
             draft_data: (access == ApplicationAccess::Owner).then_some(model.draft_data),
@@ -180,11 +209,29 @@ async fn list_applications(
         .order_by_asc(application::Column::SubmittedAt)
         .order_by_asc(application::Column::Id)
         .all(&state.db)
+        .await?;
+
+    let applicants: HashMap<Uuid, user::Model> = user::Entity::find()
+        .filter(user::Column::Id.is_in(applications.iter().map(|model| model.user_id)))
+        .all(&state.db)
         .await?
         .into_iter()
-        .map(|model| Application::view(model, access))
+        .map(|user| (user.id, user))
+        .collect();
+    let applications = applications
+        .into_iter()
+        .map(|model| {
+            let applicant = applicants
+                .get(&model.user_id)
+                .ok_or_else(|| missing_applicant(model.user_id))?;
+            Application::view(model, applicant, access)
+        })
         .collect::<Result<_, _>>()?;
     Ok(Json(ApplicationList { applications }))
+}
+
+fn missing_applicant(user_id: Uuid) -> ApiError {
+    ApiError::Internal(anyhow::anyhow!("applicant {user_id} has no user row"))
 }
 
 #[utoipa::path(get, path = "/api/hackathons/{slug}/applications/{user_id}", tag = "applications",
@@ -206,6 +253,10 @@ async fn read_application(
         .one(&state.db)
         .await?
         .ok_or(ApiError::NotFound)?;
+    let applicant = user::Entity::find_by_id(model.user_id)
+        .one(&state.db)
+        .await?
+        .ok_or_else(|| missing_applicant(model.user_id))?;
     let submitted_form_schema = if let Some(id) = model.submitted_audit_id {
         let snapshot = audit_event::Entity::find_by_id(id)
             .select_only()
@@ -229,7 +280,7 @@ async fn read_application(
     };
 
     Ok(Json(ApplicationDetail {
-        application: Application::view(model, target.access)?,
+        application: Application::view(model, &applicant, target.access)?,
         submitted_form_schema,
     }))
 }
@@ -248,6 +299,7 @@ async fn read_application(
         (status = 500, body = crate::error::ErrorResponse)))]
 async fn save_application(
     auth: Auth<OwnApplication>,
+    user: CurrentUser,
     audit: Audit,
     input: Result<Json<SaveApplication>, JsonRejection>,
 ) -> Result<Json<Application>, ApiError> {
@@ -265,11 +317,24 @@ async fn save_application(
     } else {
         Scope::HackathonExclusive(applicant.hackathon_id)
     };
+    let account = user.user().clone();
     let saved = audited!(audit, scope, |db| {
-        write_application(db, &applicant, answers, input.submit, input.version).await
+        write_application(
+            db,
+            &applicant,
+            &account,
+            answers,
+            input.submit,
+            input.version,
+        )
+        .await
     })
     .await?;
-    Ok(Json(Application::view(saved, ApplicationAccess::Owner)?))
+    Ok(Json(Application::view(
+        saved,
+        user.user(),
+        ApplicationAccess::Owner,
+    )?))
 }
 
 #[derive(Deserialize, ToSchema)]
@@ -290,6 +355,7 @@ struct WithdrawApplication {
         (status = 500, body = crate::error::ErrorResponse)))]
 async fn withdraw_application(
     auth: Auth<OwnApplication>,
+    user: CurrentUser,
     audit: Audit,
     input: Result<Json<WithdrawApplication>, JsonRejection>,
 ) -> Result<Json<Application>, ApiError> {
@@ -322,7 +388,11 @@ async fn withdraw_application(
         Ok(change.update(db).await?)
     })
     .await?;
-    Ok(Json(Application::view(saved, ApplicationAccess::Owner)?))
+    Ok(Json(Application::view(
+        saved,
+        user.user(),
+        ApplicationAccess::Owner,
+    )?))
 }
 
 pub(crate) fn statement(sql: &str, values: impl IntoIterator<Item = sea_orm::Value>) -> Statement {
@@ -340,7 +410,8 @@ fn is_new_revision(current: &application::Model, submitted: &Map<String, Value>)
 async fn write_application(
     db: &DatabaseTransaction,
     applicant: &Applicant,
-    answers: Map<String, Value>,
+    account: &user::Model,
+    mut answers: Map<String, Value>,
     submit: bool,
     version: Option<i32>,
 ) -> Result<application::Model, ApiError> {
@@ -385,6 +456,8 @@ async fn write_application(
         form,
         now,
     } = open_hackathon(db, hackathon_id).await?;
+    form.apply_identity(&mut answers, account);
+
     let submitted = submit.then(|| form.submission_answers(&answers));
     if let Some(current) = &existing {
         ensure_editable(current)?;

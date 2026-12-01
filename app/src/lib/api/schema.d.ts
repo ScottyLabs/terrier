@@ -268,7 +268,15 @@ export interface components {
   schemas: {
     /** @description One answer. `null`, empty text and empty lists count as unanswered. */
     Answer: string | number | boolean | string[] | null;
+    /** @description The applicant's account, kept in sync with their sign-in */
+    ApplicantIdentity: {
+      display_name: string;
+      email: string;
+      family_name?: string | null;
+      given_name?: string | null;
+    };
     Application: {
+      applicant: components["schemas"]["ApplicantIdentity"];
       /** @description `pending`, `confirmed`, `declined`, `expired` or `revoked`; `null` until accepted. */
       attendance_status?: string | null;
       confirmation_deadline?: string | null;
@@ -301,7 +309,7 @@ export interface components {
     };
     AuthStatus: {
       csrf_token?: string | null;
-      user?: components["schemas"]["UserProfile"] | null;
+      user?: components["schemas"]["Profile"] | null;
     };
     CreateHackathon: {
       settings: components["schemas"]["Settings"];
@@ -334,6 +342,7 @@ export interface components {
        *     Keep it when renaming or reordering the question.
        */
       id: string;
+      identity?: components["schemas"]["IdentityField"] | null;
       label: string;
       link_rules?: components["schemas"]["LinkRules"] | null;
       location?: components["schemas"]["LocationRules"] | null;
@@ -404,6 +413,13 @@ export interface components {
       /** Format: int32 */
       version: number;
     };
+    /**
+     * @description A sign-in value a question can be filled from.
+     *     `email` needs an email question and the others need a short text question.
+     *     Only university sign-in provides `school`.
+     * @enum {string}
+     */
+    IdentityField: "given_name" | "family_name" | "email" | "school";
     LinkRules: {
       hostname?: string | null;
       https_required?: boolean;
@@ -423,7 +439,13 @@ export interface components {
     Profile: {
       display_name: string;
       email: string;
+      /** @description Sign-in value that locks linked form questions */
+      family_name?: string | null;
+      /** @description Sign-in value that locks linked form questions */
+      given_name?: string | null;
       id: string;
+      /** @description University sign-in value that locks linked form questions */
+      school?: string | null;
     };
     /** @description An applicant's draft save or submission. */
     SaveApplication: {
@@ -487,11 +509,6 @@ export interface components {
     Upload: {
       /** Format: binary */
       file: string;
-    };
-    UserProfile: {
-      display_name: string;
-      email: string;
-      id: string;
     };
     VisibilityRule: {
       field_id: string;

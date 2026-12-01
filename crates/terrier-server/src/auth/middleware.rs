@@ -7,13 +7,12 @@ use axum::{
     middleware::{self, Next},
     response::Response,
 };
-use openidconnect::core::CoreIdTokenClaims;
 use tower_sessions::Session;
 
 use super::{
     config::AuthConfig,
     current_user::CurrentUser,
-    oidc::{CSRF, OidcClient, authenticate, session_error},
+    oidc::{CSRF, Claims, OidcClient, authenticate, session_error},
 };
 use crate::{error::ApiError, state::AppState};
 
@@ -22,7 +21,7 @@ pub(super) async fn resolve_user(
     mut request: Request,
     next: Next,
 ) -> Result<Response, ApiError> {
-    if let Some(claims) = request.extensions().get::<CoreIdTokenClaims>() {
+    if let Some(claims) = request.extensions().get::<Claims>() {
         let user = CurrentUser::resolve(&state.db, claims).await?;
         request.extensions_mut().insert(user);
     }

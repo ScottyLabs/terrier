@@ -134,6 +134,16 @@ impl TestApp {
     /// Signs in through the real login and callback routes using a local OIDC provider.
     /// Distinct subjects create distinct users; repeated subjects sign in as the same user.
     pub async fn login(&self, subject: &str) -> anyhow::Result<TestSession> {
+        self.login_with_claims(subject, serde_json::Map::new())
+            .await
+    }
+
+    /// Signs in like `login` with extra ID token claims
+    pub async fn login_with_claims(
+        &self,
+        subject: &str,
+        claims: serde_json::Map<String, Value>,
+    ) -> anyhow::Result<TestSession> {
         let response = self
             .send(Request::get("/api/auth/login").body(Body::empty())?)
             .await?;
@@ -149,6 +159,7 @@ impl TestApp {
             exchange.nonce = query["nonce"].clone();
             exchange.challenge = query["code_challenge"].clone();
             exchange.redirect_uri = query["redirect_uri"].clone();
+            exchange.overrides = claims;
             exchange.overrides.insert("sub".into(), subject.into());
             exchange
                 .overrides

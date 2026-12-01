@@ -16,7 +16,10 @@ use serde_json::{Value, json};
 #[tokio::test]
 async fn signed_in_user_can_read_their_profile() -> anyhow::Result<()> {
     let app = TestApp::new().await?;
-    let member = app.login("member").await?;
+    let claims = json!({"given_name": "Ada", "family_name": "Lovelace", "school": "CMU"});
+    let member = app
+        .login_with_claims("member", claims.as_object().cloned().unwrap_or_default())
+        .await?;
     let response = app
         .send(
             member
@@ -28,7 +31,8 @@ async fn signed_in_user_can_read_their_profile() -> anyhow::Result<()> {
     let profile: Value = serde_json::from_slice(&to_bytes(response.into_body(), 4096).await?)?;
     assert_eq!(
         profile,
-        json!({"id": member.user_id, "email": "member@example.com", "display_name": "member"})
+        json!({"id": member.user_id, "email": "member@example.com", "display_name": "member",
+            "given_name": "Ada", "family_name": "Lovelace", "school": "CMU"})
     );
     app.close().await
 }
@@ -101,7 +105,8 @@ async fn signed_in_user_can_rename_themselves() -> anyhow::Result<()> {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(
         profile,
-        json!({"id": member.user_id, "email": "member@example.com", "display_name": "Scotty"})
+        json!({"id": member.user_id, "email": "member@example.com", "display_name": "Scotty",
+            "given_name": null, "family_name": null, "school": null})
     );
     let again = app.login("member").await?;
     let response = app

@@ -6,9 +6,12 @@ use axum::{
     routing::{get, post},
 };
 use openidconnect::{
-    PkceCodeChallenge, PkceCodeVerifier,
-    core::{CoreHmacKey, CoreIdToken, CoreJwsSigningAlgorithm},
+    AdditionalClaims, IdToken, PkceCodeChallenge, PkceCodeVerifier,
+    core::{
+        CoreGenderClaim, CoreHmacKey, CoreJweContentEncryptionAlgorithm, CoreJwsSigningAlgorithm,
+    },
 };
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
     collections::HashMap,
@@ -17,6 +20,22 @@ use std::{
 use tower_sessions::cookie::time::OffsetDateTime;
 
 pub const CLIENT_SECRET: &str = "oidc-test-client-secret";
+
+/// Signs every override, including claims outside the OpenID Connect standard set
+#[derive(Clone, Debug, Deserialize, Serialize)]
+struct ExtraClaims {
+    #[serde(flatten)]
+    claims: serde_json::Map<String, Value>,
+}
+
+impl AdditionalClaims for ExtraClaims {}
+
+type TestIdToken = IdToken<
+    ExtraClaims,
+    CoreGenderClaim,
+    CoreJweContentEncryptionAlgorithm,
+    CoreJwsSigningAlgorithm,
+>;
 
 #[derive(Default)]
 pub struct Exchange {
@@ -122,7 +141,7 @@ async fn token(
     if exchange.omit_nonce {
         claims.as_object_mut().unwrap().remove("nonce");
     }
-    let token = CoreIdToken::new(
+    let token = TestIdToken::new(
         serde_json::from_value(claims).unwrap(),
         &CoreHmacKey::new(exchange.signing_secret.as_deref().unwrap_or(CLIENT_SECRET)),
         CoreJwsSigningAlgorithm::HmacSha256,

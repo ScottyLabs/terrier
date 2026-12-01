@@ -3,15 +3,18 @@ use std::sync::Arc;
 use anyhow::Context;
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use openidconnect::{
-    AccessTokenHash, AuthorizationCode, ClaimsVerificationError, ClientId, ClientSecret, CsrfToken,
-    EndpointMaybeSet, EndpointNotSet, EndpointSet, IssuerUrl, Nonce, OAuth2TokenResponse,
-    PkceCodeChallenge, PkceCodeVerifier, ProviderMetadata, RedirectUrl, RefreshToken,
-    RequestTokenError, Scope, SubjectIdentifier, TokenResponse,
+    AccessTokenHash, AdditionalClaims, AuthorizationCode, ClaimsVerificationError, Client,
+    ClientId, ClientSecret, CsrfToken, EmptyExtraTokenFields, EndpointMaybeSet, EndpointNotSet,
+    EndpointSet, IdToken, IdTokenFields, IssuerUrl, Nonce, OAuth2TokenResponse, PkceCodeChallenge,
+    PkceCodeVerifier, ProviderMetadata, RedirectUrl, RefreshToken, RequestTokenError, Scope,
+    StandardErrorResponse, StandardTokenResponse, SubjectIdentifier, TokenResponse,
     core::{
-        CoreAuthDisplay, CoreAuthenticationFlow, CoreClaimName, CoreClaimType, CoreClient,
-        CoreClientAuthMethod, CoreErrorResponseType, CoreGrantType, CoreIdToken, CoreIdTokenClaims,
+        CoreAuthDisplay, CoreAuthPrompt, CoreAuthenticationFlow, CoreClaimName, CoreClaimType,
+        CoreClientAuthMethod, CoreErrorResponseType, CoreGenderClaim, CoreGrantType,
         CoreJsonWebKey, CoreJweContentEncryptionAlgorithm, CoreJweKeyManagementAlgorithm,
-        CoreResponseMode, CoreResponseType, CoreSubjectIdentifierType, CoreTokenResponse,
+        CoreJwsSigningAlgorithm, CoreResponseMode, CoreResponseType, CoreRevocableToken,
+        CoreRevocationErrorResponse, CoreSubjectIdentifierType, CoreTokenIntrospectionResponse,
+        CoreTokenType,
     },
     reqwest,
 };
@@ -26,7 +29,46 @@ use crate::{
     error::ApiError,
 };
 
-type ProviderClient = CoreClient<
+/// Claims the Terrier Keycloak realm adds from university sign-in.
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+pub struct UniversityClaims {
+    pub school: Option<String>,
+    pub eduperson_principal_name: Option<String>,
+    #[serde(default)]
+    pub eduperson_scoped_affiliation: Vec<String>,
+}
+
+impl AdditionalClaims for UniversityClaims {}
+
+pub type Claims = openidconnect::IdTokenClaims<UniversityClaims, CoreGenderClaim>;
+type ProviderIdToken = IdToken<
+    UniversityClaims,
+    CoreGenderClaim,
+    CoreJweContentEncryptionAlgorithm,
+    CoreJwsSigningAlgorithm,
+>;
+type ProviderTokenResponse = StandardTokenResponse<
+    IdTokenFields<
+        UniversityClaims,
+        EmptyExtraTokenFields,
+        CoreGenderClaim,
+        CoreJweContentEncryptionAlgorithm,
+        CoreJwsSigningAlgorithm,
+    >,
+    CoreTokenType,
+>;
+type ProviderClient = Client<
+    UniversityClaims,
+    CoreAuthDisplay,
+    CoreGenderClaim,
+    CoreJweContentEncryptionAlgorithm,
+    CoreJsonWebKey,
+    CoreAuthPrompt,
+    StandardErrorResponse<CoreErrorResponseType>,
+    ProviderTokenResponse,
+    CoreTokenIntrospectionResponse,
+    CoreRevocableToken,
+    CoreRevocationErrorResponse,
     EndpointSet,
     EndpointNotSet,
     EndpointNotSet,
@@ -82,7 +124,7 @@ struct PendingLogin {
 
 #[derive(Serialize, Deserialize)]
 struct Credentials {
-    id_token: CoreIdToken,
+    id_token: ProviderIdToken,
     refresh_token: Option<RefreshToken>,
     nonce: Nonce,
     subject: SubjectIdentifier,
@@ -247,10 +289,7 @@ impl OidcClient {
         Ok(())
     }
 
-    pub(super) async fn claims(
-        &self,
-        session: &Session,
-    ) -> Result<Option<CoreIdTokenClaims>, ApiError> {
+    pub(super) async fn claims(&self, session: &Session) -> Result<Option<Claims>, ApiError> {
         let Some(mut credentials): Option<Credentials> =
             session.get(OIDC_KEY).await.map_err(session_error)?
         else {
@@ -336,7 +375,7 @@ async fn discover(
         .relay_url
         .clone()
         .unwrap_or(config.app_url.join("api/auth/callback")?);
-    let client = CoreClient::from_provider_metadata(
+    let client = ProviderClient::from_provider_metadata(
         metadata,
         ClientId::new(config.client_id.clone()),
         Some(ClientSecret::new(config.client_secret.clone())),
@@ -350,7 +389,7 @@ async fn discover(
 
 fn validate_token_response(
     provider: &ProviderClient,
-    response: &CoreTokenResponse,
+    response: &ProviderTokenResponse,
 ) -> Result<(), ()> {
     let token = response.id_token().ok_or(())?;
     let verifier = provider.id_token_verifier();

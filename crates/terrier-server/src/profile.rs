@@ -21,10 +21,16 @@ const MAX_DISPLAY_NAME: usize = 100;
 pub struct ProfileApiDoc;
 
 #[derive(Serialize, ToSchema)]
-struct Profile {
+pub(crate) struct Profile {
     id: String,
     email: String,
     display_name: String,
+    /// Sign-in value that locks linked form questions
+    given_name: Option<String>,
+    /// Sign-in value that locks linked form questions
+    family_name: Option<String>,
+    /// University sign-in value that locks linked form questions
+    school: Option<String>,
 }
 
 impl From<&user::Model> for Profile {
@@ -33,6 +39,9 @@ impl From<&user::Model> for Profile {
             id: user.id.to_string(),
             email: user.email.clone(),
             display_name: user.display_name.clone(),
+            given_name: user.given_name.clone(),
+            family_name: user.family_name.clone(),
+            school: user.school.clone(),
         }
     }
 }

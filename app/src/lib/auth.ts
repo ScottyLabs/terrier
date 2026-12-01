@@ -2,7 +2,7 @@ import { api } from "$lib/api/client";
 import type { components } from "$lib/api/schema";
 
 export type Session = {
-  user: components["schemas"]["UserProfile"];
+  user: components["schemas"]["Profile"];
   csrfToken: string;
 };
 

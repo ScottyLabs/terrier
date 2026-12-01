@@ -3,7 +3,7 @@
     import { onDestroy, tick } from "svelte";
     import RichTextEditor from "./RichTextEditor.svelte";
     import { plainPrompt } from "$lib/forms/formatted-text";
-    import { isDisplayContent } from "$lib/forms/form";
+    import { identityChoices, identityLabels, isDisplayContent } from "$lib/forms/form";
     import type { Form, Field, FieldType, FileField, FileFields, Section } from "./form-editor";
     import { FILE_TYPES, BYTES_PER_MIB, DEFAULT_FILE_SIZE, MAX_FILE_SIZE,
             isChoiceType, validateForm, visibilityChoices } from "./form-editor";
@@ -399,6 +399,10 @@
             delete field.options;
         }
 
+        if (field.identity && !identityChoices(type).includes(field.identity)) {
+            delete field.identity;
+        }
+
         if (type === "file" && fileFields[field.id] === undefined) {
             fileFields[field.id] = {
                 types: ["application/pdf"],
@@ -685,7 +689,7 @@
                             onclick={() => editingQuestionId = editingQuestionId === field.id ? null : field.id}
                         >
                             <strong>{itemName(field)}</strong>
-                            <span>{fieldTypes[field.type]}{field.required ? " · Required" : ""}{field.show_when ? " · Conditional" : ""}</span>
+                            <span>{fieldTypes[field.type]}{field.required ? " · Required" : ""}{field.show_when ? " · Conditional" : ""}{field.identity ? " · From sign-in" : ""}</span>
                         </button>
                         </div>
                         {#if editingQuestionId === field.id}
@@ -718,6 +722,25 @@
                                 <option value="file">File upload</option>
                             </select>
                         </label>
+
+                        {#if identityChoices(field.type).length}
+                            <label>
+                                Fill from sign-in:
+                                <select
+                                    value={field.identity ?? ""}
+                                    onchange={(event) => {
+                                        const choice = event.currentTarget.value as NonNullable<Field["identity"]> | "";
+                                        if (choice) field.identity = choice;
+                                        else delete field.identity;
+                                    }}
+                                >
+                                    <option value="">Don't fill</option>
+                                    {#each identityChoices(field.type) as choice (choice)}
+                                        <option value={choice}>{identityLabels[choice]}</option>
+                                    {/each}
+                                </select>
+                            </label>
+                        {/if}
 
                         {#if field.type === "long_text"}
                             <label>Maximum words <input type="number" min="1" max="10000" bind:value={field.max_words} /></label>

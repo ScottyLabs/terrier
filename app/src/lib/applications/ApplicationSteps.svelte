@@ -4,7 +4,7 @@
 <script lang="ts">
   import { tick, type Snippet } from "svelte";
   import { plainPrompt } from "$lib/forms/formatted-text";
-  import { formFields, hiddenFields } from "$lib/forms/form";
+  import { formFields, hiddenFields, type Identity } from "$lib/forms/form";
   import FormRenderer from "$lib/forms/FormRenderer.svelte";
   import type { Answers, AttachedFile, Field, FieldErrors, FileRules, Form, Upload } from "$lib/forms/types";
 
@@ -17,6 +17,7 @@
     upload,
     files = {},
     fileRules = {},
+    identity,
     onsubmit,
     intro,
     badge,
@@ -31,6 +32,8 @@
     errors?: FieldErrors;
     upload?: Upload;
     files?: Record<string, AttachedFile>;
+    /** The signed-in applicant's account values, which lock linked questions */
+    identity?: Identity;
     fileRules?: Record<string, FileRules>;
     /** Submits from the review step. Resolves to whether it succeeded. */
     onsubmit: () => Promise<boolean>;
@@ -180,6 +183,7 @@
         {upload}
         {files}
         {fileRules}
+        {identity}
         requiredHint={false}
       />
       {#if required}

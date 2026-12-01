@@ -22,6 +22,7 @@
     files = {},
     rules,
     optionContent,
+    note,
   }: {
     field: Field;
     value: Answer | null | undefined;
@@ -31,6 +32,8 @@
     files?: Record<string, AttachedFile>;
     rules?: FileRules;
     optionContent?: Snippet<[string]>;
+    /** Shown under the input, such as why it cannot be changed */
+    note?: string;
   } = $props();
 
   const id = $derived(`field-${field.id}`);
@@ -268,10 +271,11 @@
         value={text}
         readonly={readonly}
         aria-invalid={Boolean(error)}
-        aria-describedby={error ? errorId : undefined}
+        aria-describedby={[note ? hintId : "", error ? errorId : ""].filter(Boolean).join(" ") || undefined}
         onblur={() => (touched = true)}
         oninput={(event) => (value = event.currentTarget.value)}
       />
+      {#if note}<p id={hintId} class="file-hint">{note}</p>{/if}
     {/if}
   {/if}
   {#if error || uploadError}

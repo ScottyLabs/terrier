@@ -3,7 +3,7 @@
   import { plainPrompt } from "./formatted-text";
   import Field from "./Field.svelte";
   import FormattedText from "./FormattedText.svelte";
-  import { formFields, hiddenFields } from "./form";
+  import { formFields, hiddenFields, identityValue, type Identity } from "./form";
   import type {
     Answers,
     Field as Question,
@@ -25,6 +25,7 @@
     fileRules = {},
     requiredHint = true,
     hidden,
+    identity,
   }: {
     form: Form;
     /** Answers to questions not on the form are kept but not shown. */
@@ -40,6 +41,8 @@
     /** Whether to explain that * marks required questions. Off when the page explains it once elsewhere. */
     requiredHint?: boolean;
     hidden?: ReadonlySet<string>;
+    /** The signed-in applicant's account values. Questions linked to one they have are locked. */
+    identity?: Identity;
   } = $props();
 
   function inlineOtherFields(section: Section) {
@@ -89,12 +92,14 @@
             {#if field.type === "display_text"}
               <div class="inline-text"><FormattedText text={field.label} block /></div>
             {:else}
+              {@const locked = identityValue(field, identity) !== null}
               <div>
                 <Field
                   {field}
                   bind:value={answers[field.id]}
                   error={errors[field.id]}
-                  {readonly}
+                  readonly={readonly || locked}
+                  note={locked ? "From your sign-in" : undefined}
                   {upload}
                   {files}
                   rules={fileRules[field.id]}
@@ -114,7 +119,7 @@
                           placeholder="Please specify"
                           autocomplete="off"
                           maxlength="255"
-                          {readonly}
+                          readonly={readonly || identityValue(followup, identity) !== null}
                           value={answerText(answers[followup.id])}
                           oninput={(event) => (answers[followup.id] = event.currentTarget.value)}
                         />

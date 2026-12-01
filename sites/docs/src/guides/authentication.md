@@ -42,7 +42,9 @@ Rejected refresh tokens require a new sign-in. Refresh responses must include a 
 
 ## Request authentication
 
-`GET /api/auth/status` returns `user` and `csrf_token`. Both are null when signed out. The user contains its Terrier ID, email, and display name. Tokens and provider identity details are never returned. Responses use `Cache-Control: no-store`.
+`GET /api/auth/status` returns `user` and `csrf_token`. Both are null when signed out. The user contains its Terrier ID, email, display name, and the `given_name`, `family_name` and `school` from sign-in, which are null when the provider did not send them. Tokens and other provider identity details are never returned. Responses use `Cache-Control: no-store`.
+
+Each login stores the `given_name` and `family_name` claims and the realm's university claims: `school`, `eduperson_principal_name` and `eduperson_scoped_affiliation`. Values missing from the latest login are cleared, so they always match the current sign-in.
 
 Terrier trusts authentication from its configured Keycloak issuer and does not require the `email_verified` claim or send a separate verification email. Identity uses the validated issuer and subject; email is profile data, not an identity key.
 

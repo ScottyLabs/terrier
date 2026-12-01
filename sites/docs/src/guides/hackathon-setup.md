@@ -98,6 +98,7 @@ To deactivate the hackathon, send `{"version": 1, "is_active": false}` with the 
 | `type` | One of the types below |
 | `required` | `true` or `false`. Drafts may leave required questions blank; submitting may not |
 | `show_when` | Optional rule with `field_id` and `value`. The referenced question must appear earlier in the form. |
+| `identity` | Optional sign-in value that fills the answer: `given_name`, `family_name` or `school` on a `text` question, or `email` on an `email` question |
 | `options` | Only for `single_choice` and `multi_choice`: at least one `{id, label}`, with unique IDs following the `id` rule |
 
 | `type` | Answer |
@@ -121,6 +122,8 @@ Questions and text blocks share the same editor. Use **Visual** for the formatti
 In the form editor, open the question you want to show conditionally. Under **Show only when**, choose an earlier question and an answer. For example, set College to show only when School is Carnegie Mellon University (`"show_when": {"field_id": "school", "value": "cmu"}`). The rule matches the option ID for a single-choice question, a selected option ID for a multiple-choice question, or `true` or `false` for a checkbox. An unanswered checkbox counts as unchecked. Choose **Always show** to remove the rule.
 
 Use **Add Other with text input** to add an Other choice and a required text input that appears beside Other when that choice is selected. For an existing short-text follow-up in the same section, use **Show text box beside the selected option**. Ordinary visibility rules keep the follow-up in its own row. Try both paths in the live preview. When a question is hidden, its answer stays in the applicant's draft and reappears if the question becomes visible again. A submission requires answers only to visible required questions and excludes hidden answers.
+
+To fill a question from the applicant's sign-in, choose a value in the Fill from sign-in menu. Short text questions can use first name, last name or school, and email questions can use email. When the applicant's account has that value, the question shows it with the note "From your sign-in" and cannot be changed; the server saves the account's value no matter what is sent. Every account has a name and email. Only university sign-in provides a school, so applicants who signed in with Google answer a school question themselves. Values update each time the applicant signs in.
 
 Each `file` question needs upload rules under the same key in `file_fields`, and a `file_fields` key used by a question must be a `file` question. The default `resume` rules match a file question with the ID `resume`.
 

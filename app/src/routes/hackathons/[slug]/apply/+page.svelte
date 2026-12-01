@@ -441,6 +441,7 @@
         {upload}
         {files}
         fileRules={hackathon.settings.file_fields}
+        identity={editor.session.user}
         onsubmit={submitApplication}
         {intro}
         {badge}

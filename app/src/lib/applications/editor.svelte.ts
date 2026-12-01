@@ -2,6 +2,7 @@ import { api } from "$lib/api/client";
 import type { components } from "$lib/api/schema";
 import type { Session } from "$lib/auth";
 import { canonicalAnswers, merge, restoreRemovedAnswers } from "$lib/forms/answers";
+import { applyIdentity } from "$lib/forms/form";
 import type { Answers } from "$lib/forms/types";
 import { answerErrors, fetchApplication, OFFLINE } from "./requests";
 import { keepUnsaved, restoreUnsaved, unsavedKey } from "./unsaved";
@@ -62,6 +63,7 @@ export class ApplicationEditor {
     this.answers = $state.snapshot(restored.answers);
     this.info = restored.info;
     this.#restoreRemovedAnswers();
+    applyIdentity(this.hackathon.settings.application_schema, this.answers, this.session.user);
   }
 
   /** Saves shortly after the answers change. Run it in an effect, which reruns it on every change. */
@@ -284,6 +286,7 @@ export class ApplicationEditor {
     }
 
     this.hackathon = latest.hackathon;
+    applyIdentity(latest.hackathon.settings.application_schema, this.answers, this.session.user);
     this.application = latest.application;
     this.#base = theirs;
     this.#restoreRemovedAnswers();

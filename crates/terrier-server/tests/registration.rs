@@ -980,3 +980,95 @@ async fn applicant_can_withdraw_a_pending_application() -> anyhow::Result<()> {
     assert_eq!(status, StatusCode::CONFLICT);
     app.close().await
 }
+
+#[tokio::test]
+async fn sign_in_values_replace_linked_answers() -> anyhow::Result<()> {
+    let app = TestApp::new().await?;
+    let claims = json!({
+        "given_name": "Ada", "family_name": "Lovelace",
+        "school": "Carnegie Mellon University", "eduperson_scoped_affiliation": ["student@cmu.edu"]
+    });
+    let student = app
+        .login_with_claims("student", claims.as_object().cloned().unwrap_or_default())
+        .await?;
+    let guest = app.login("guest").await?;
+    let reviewer = app.login("reviewer").await?;
+    let id = hackathon(&app, "tartanhacks", "1 day").await?;
+    organizer(&app, id, reviewer.user_id, "'application_management'").await?;
+    set_form(
+        &app,
+        id,
+        json!({"sections": [{"title": "Application", "rows": [[
+            {"id": "first", "label": "First name", "type": "text", "required": true,
+             "identity": "given_name"},
+            {"id": "email", "label": "Email", "type": "email", "required": true,
+             "identity": "email"},
+            {"id": "school", "label": "School", "type": "text", "required": true,
+             "identity": "school"}
+        ]]}]}),
+    )
+    .await?;
+
+    let (status, profile) = get(&app, Some(&student), "/api/auth/status").await?;
+    assert_eq!(status, StatusCode::OK, "{profile}");
+    assert_eq!(profile["user"]["given_name"], "Ada");
+    assert_eq!(profile["user"]["school"], "Carnegie Mellon University");
+
+    let typed = json!({"first": "Mallory", "email": "mallory@example.com", "school": "Elsewhere"});
+    let path = |session: &TestSession| {
+        format!(
+            "/api/hackathons/tartanhacks/applications/{}",
+            session.user_id
+        )
+    };
+    let (status, saved) = put(
+        &app,
+        &student,
+        &path(&student),
+        json!({"data": typed, "submit": true}),
+    )
+    .await?;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    assert_eq!(
+        saved["data"],
+        json!({"first": "Ada", "email": "student@example.com",
+            "school": "Carnegie Mellon University"})
+    );
+    assert_eq!(
+        saved["applicant"],
+        json!({"email": "student@example.com", "display_name": "student",
+            "given_name": "Ada", "family_name": "Lovelace"})
+    );
+
+    let (status, saved) = put(
+        &app,
+        &guest,
+        &path(&guest),
+        json!({"data": typed, "submit": true}),
+    )
+    .await?;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    assert_eq!(
+        saved["data"],
+        json!({"first": "Mallory", "email": "guest@example.com", "school": "Elsewhere"})
+    );
+
+    let (status, list) = get(
+        &app,
+        Some(&reviewer),
+        "/api/hackathons/tartanhacks/applications",
+    )
+    .await?;
+    assert_eq!(status, StatusCode::OK, "{list}");
+    let emails: BTreeSet<&str> = list["applications"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|application| application["applicant"]["email"].as_str())
+        .collect();
+    assert_eq!(
+        emails,
+        BTreeSet::from(["guest@example.com", "student@example.com"])
+    );
+    app.close().await
+}

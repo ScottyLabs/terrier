@@ -8,10 +8,7 @@ use axum::{
     },
 };
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
-use openidconnect::{
-    core::{CoreHmacKey, CoreJwsSigningAlgorithm},
-    core::{CoreIdToken, CoreIdTokenClaims},
-};
+use openidconnect::core::{CoreHmacKey, CoreIdToken, CoreJwsSigningAlgorithm};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use tower::ServiceExt;
@@ -69,7 +66,7 @@ impl Fixture {
         let probe = Router::new()
             .route(
                 "/probe",
-                get(|claims: Option<Extension<CoreIdTokenClaims>>| async move {
+                get(|claims: Option<Extension<Claims>>| async move {
                     if claims.is_some() {
                         StatusCode::OK
                     } else {
@@ -576,7 +573,8 @@ async fn authenticated_requests_enforce_ownership_csrf_and_audit() -> anyhow::Re
     let own: Value = serde_json::from_slice(&to_bytes(own.into_body(), 4096).await?)?;
     assert_eq!(
         own,
-        json!({"id": status["user"]["id"], "email": "member@example.com", "display_name": "Member"})
+        json!({"id": status["user"]["id"], "email": "member@example.com", "display_name": "Member",
+            "given_name": null, "family_name": null, "school": null})
     );
     assert_eq!(
         fixture.request(&own_path, None).await.status(),

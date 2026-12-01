@@ -3,7 +3,7 @@
 - **Status:** Accepted
 - **Author(s):** @amzoeee, @anish, @ethanli, @evanfost, @ipae, @JacenL, @mdn2, @sbwang, @skancher, @kritdass
 - **Created:** 2026-04-19
-- **Updated:** 2026-11-07
+- **Updated:** 2026-12-01
 
 ## Overview
 
@@ -358,7 +358,7 @@ The following features are available to every authenticated user, regardless of 
 - Edit editable (or all if did not apply) profile fields[^3] (display name, dietary restrictions, shirt size, and other fields flagged as post-submission editable)
 - View the schedule of events
 
-\[^3\]: Note these options will be initially entered for participants via the application, and should be sourced from there for their profile. People coming in through other routes (organizers, judges, sponsors) will edit all of these directly in their profile view (participants can also edit editable details here).
+\[^3\]: Note these options will be initially entered for participants via the application, and should be sourced from there for their profile. Name, email and, for university sign-in, school come from the sign-in provider instead: organizers can link application questions to them, and applicants whose account has the value see it filled in and cannot change it. People coming in through other routes (organizers, judges, sponsors) will edit all of these directly in their profile view (participants can also edit editable details here).
 
 ### Application and attendance transitions
 

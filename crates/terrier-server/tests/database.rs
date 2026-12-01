@@ -114,11 +114,17 @@ async fn concurrent_logins_preserve_identity_and_local_profile() -> anyhow::Resu
     let db = &database.state.db;
     Migrator::up(db, None).await?;
 
+    let affiliations = ["student@cmu.edu".to_owned()];
     let mut identity = OidcIdentity {
         issuer: "https://keycloak.example/realms/terrier",
         subject: "not-a-uuid",
         email: "user@example.com",
         display_name: "Initial name",
+        given_name: Some("Ada"),
+        family_name: Some("Lovelace"),
+        school: Some("Carnegie Mellon University"),
+        eduperson_principal_name: Some("ada@cmu.edu"),
+        eduperson_scoped_affiliation: &affiliations,
     };
     let (first, second) = tokio::join!(sync_user(db, &identity), sync_user(db, &identity));
     let first = first?;
@@ -127,7 +133,11 @@ async fn concurrent_logins_preserve_identity_and_local_profile() -> anyhow::Resu
         first.id == second.id,
         "concurrent logins created different users"
     );
-
+    ensure!(
+        first.school.as_deref() == Some("Carnegie Mellon University")
+            && first.eduperson_scoped_affiliation == affiliations,
+        "university attributes were not stored"
+    );
     let first_id = first.id;
     terrier_server::audit::automatic(
         db,
@@ -150,6 +160,10 @@ async fn concurrent_logins_preserve_identity_and_local_profile() -> anyhow::Resu
     .map_err(|error| anyhow::anyhow!("{error:?}"))?;
     identity.email = "changed@example.com";
     identity.display_name = "Changed provider name";
+    identity.given_name = Some("Augusta");
+    identity.school = Some(" ");
+    identity.eduperson_principal_name = None;
+    identity.eduperson_scoped_affiliation = &[];
     let updated = sync_user(db, &identity).await?;
     ensure!(updated.id == first.id, "login replaced the local UUID");
     ensure!(
@@ -159,6 +173,17 @@ async fn concurrent_logins_preserve_identity_and_local_profile() -> anyhow::Resu
     ensure!(
         updated.display_name == "Local name",
         "login replaced the local name"
+    );
+    ensure!(
+        updated.given_name.as_deref() == Some("Augusta")
+            && updated.family_name.as_deref() == Some("Lovelace"),
+        "names were not synchronized"
+    );
+    ensure!(
+        updated.school.is_none()
+            && updated.eduperson_principal_name.is_none()
+            && updated.eduperson_scoped_affiliation.is_empty(),
+        "claims missing from the latest login were kept"
     );
 
     identity.subject = "another-subject";
@@ -227,6 +252,7 @@ async fn missing_claims_do_not_create_users() -> anyhow::Result<()> {
             subject,
             email,
             display_name,
+            ..Default::default()
         };
         ensure!(sync_user(db, &identity).await.is_err());
     }
@@ -432,6 +458,7 @@ async fn audit_storage_rejects_changes_and_shadowing() -> anyhow::Result<()> {
             subject: "runtime",
             email: "runtime@example.com",
             display_name: "Runtime",
+            ..Default::default()
         },
     )
     .await?;
@@ -451,6 +478,7 @@ async fn audit_storage_rejects_changes_and_shadowing() -> anyhow::Result<()> {
             subject: "runtime",
             email: "updated@example.com",
             display_name: "Runtime",
+            ..Default::default()
         },
     )
     .await?;

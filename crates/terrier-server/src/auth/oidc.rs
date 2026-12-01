@@ -16,7 +16,7 @@ use super::{
     current_user::CurrentUser,
     middleware::{check_csrf, resolve_user},
 };
-use crate::{error::ApiError, state::AppState};
+use crate::{error::ApiError, profile::Profile, state::AppState};
 
 const RETURN_TO: &str = "return_to";
 pub(super) const CSRF: &str = "csrf";
@@ -29,7 +29,7 @@ pub(super) const CSRF: &str = "csrf";
 pub struct AuthApiDoc;
 
 mod client;
-pub use client::OidcClient;
+pub use client::{Claims, OidcClient};
 
 pub async fn client(config: &AuthConfig) -> anyhow::Result<OidcClient> {
     OidcClient::discover(config).await
@@ -199,15 +199,8 @@ async fn logout(
 
 #[derive(Serialize, utoipa::ToSchema)]
 struct AuthStatus {
-    user: Option<UserProfile>,
+    user: Option<Profile>,
     csrf_token: Option<String>,
-}
-
-#[derive(Serialize, utoipa::ToSchema)]
-struct UserProfile {
-    id: String,
-    email: String,
-    display_name: String,
 }
 
 #[utoipa::path(get, path = "/api/auth/status", tag = "auth",
@@ -219,17 +212,14 @@ async fn status(user: Option<CurrentUser>, session: Session) -> Result<Json<Auth
             csrf_token: None,
         }));
     };
+
     let csrf_token: String = session
         .get(CSRF)
         .await
         .map_err(session_error)?
         .ok_or_else(|| internal("authenticated session is missing its CSRF token"))?;
     Ok(Json(AuthStatus {
-        user: Some(UserProfile {
-            id: user.user().id.to_string(),
-            email: user.user().email.clone(),
-            display_name: user.user().display_name.clone(),
-        }),
+        user: Some(user.user().into()),
         csrf_token: Some(csrf_token),
     }))
 }
