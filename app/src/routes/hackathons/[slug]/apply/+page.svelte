@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { page } from "$app/state";
   import { onMount, tick } from "svelte";
   import { api } from "$lib/api/client";
   import { ApplicationEditor } from "$lib/applications/editor.svelte";
@@ -118,7 +119,7 @@
   });
 
   async function load() {
-    const slug = new URLSearchParams(location.search).get("hackathon") ?? "";
+    const slug = page.params.slug ?? "";
 
     if (!slug) {
       problem = "This link does not say which hackathon to apply to. Open the application link from the hackathon's page.";
@@ -314,7 +315,7 @@
     {#if status === "pending" && !editor.signedOut}
       <div class="withdrawal">
         {#if confirmWithdrawal}
-          <p>Withdraw this application? You won’t be able to resubmit it.</p>
+          <p>Withdraw this application? You won't be able to resubmit it.</p>
           <button type="button" class="danger" disabled={withdrawing || signingOut || submitting || uploadsInFlight > 0} onclick={withdrawApplication}>
             {withdrawing ? "Withdrawing..." : "Confirm withdrawal"}
           </button>

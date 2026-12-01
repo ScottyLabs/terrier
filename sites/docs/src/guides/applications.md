@@ -4,7 +4,7 @@ Applications are scoped to a hackathon and addressed by the applicant's Terrier 
 
 ## Apply in the browser
 
-Applicants open `/apply/?hackathon=<slug>`, for example `/apply/?hackathon=tartanhacks`. The page asks them to sign in if needed and returns them to the form afterwards. It then:
+Applicants open `/hackathons/<slug>/apply/`, for example `/hackathons/tartanhacks/apply/`. The page asks them to sign in if needed and returns them to the form afterwards. It then:
 
 - shows the hackathon's form one section at a time and restores any saved draft. A list beside the form shows each section and the current one; applicants move with **Back** and **Next** or jump to any section, and can move on with questions still blank
 - saves answers automatically shortly after each change, showing "Saving...", "All changes saved", or "Not saved" with a **Try again** button; answers stay on the page when a save fails
