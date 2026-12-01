@@ -344,6 +344,7 @@
           <p>Your application hasn't been saved yet.</p>
         {:else if application.status === "pending"}
           <p>Submitted {date(application.submitted_at)}.</p>
+          {#if editor?.editable}<p>You can edit and resubmit before applications close.</p>{/if}
         {:else if application.status === "accepted"}
           {#if application.attendance_status === "pending"}
             <p>Confirm your attendance by {date(application.confirmation_deadline)}.</p>
@@ -413,6 +414,7 @@
             ? `Thanks for applying to ${hackathon.settings.name}. Your application is under review.`
             : "Your submitted application has been updated."}
         </p>
+        {#if editor.editable}<p>You can edit and resubmit before applications close.</p>{/if}
         {@render badge()}
         <button type="button" onclick={viewApplication}>
           {receipt === "submitted" ? "View application" : "Return to application"}
