@@ -61,8 +61,13 @@
     void api
       .GET("/api/hackathons/{slug}", { params: { path: { slug } } })
       .then(({ data }) => {
-        if (data) questions = (data.settings.application_schema.fields ?? []).filter((field) => field.type !== "file");
-        else exportError = "Couldn't load the form questions. Reload to add answers to the export.";
+        if (data) {
+          questions = (data.settings.application_schema.sections ?? [])
+            .flatMap((section) => section.rows.flat())
+            .filter((field) => field.type !== "file" && field.type !== "display_text");
+        } else {
+          exportError = "Couldn't load the form questions. Reload to add answers to the export.";
+        }
       })
       .catch(() => {
         exportError = "Couldn't reach the server to load the form questions.";
