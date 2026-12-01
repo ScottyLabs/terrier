@@ -4,29 +4,36 @@
   import StarterKit from "@tiptap/starter-kit";
   import { onMount } from "svelte";
 
-  let { value = $bindable(), label, block = false }: {
+  let { value = $bindable(), label }: {
     value: string;
     label: string;
-    block?: boolean;
   } = $props();
 
   let mount: HTMLDivElement;
   let editor = $state.raw<Editor>();
   let lastValue = "";
-  let toolbarState = $state({ bold: false, italic: false, bullets: false, numbered: false, link: false });
+  function formatting(instance?: Editor) {
+    return {
+      heading: [1, 2, 3].find((level) => instance?.isActive("heading", { level })) ?? 0,
+      bold: instance?.isActive("bold") ?? false,
+      italic: instance?.isActive("italic") ?? false,
+      strike: instance?.isActive("strike") ?? false,
+      bullets: instance?.isActive("bulletList") ?? false,
+      numbered: instance?.isActive("orderedList") ?? false,
+      quote: instance?.isActive("blockquote") ?? false,
+      code: instance?.isActive("code") ?? false,
+      codeBlock: instance?.isActive("codeBlock") ?? false,
+      link: instance?.isActive("link") ?? false,
+      undo: instance?.can().undo() ?? false,
+      redo: instance?.can().redo() ?? false,
+    };
+  }
+
+  let toolbarState = $state(formatting());
+  let markdown = $state(false);
   let showLink = $state(false);
   let url = $state("");
   let linkError = $state("");
-
-  function updateToolbar(instance: Editor) {
-    toolbarState = {
-      bold: instance.isActive("bold"),
-      italic: instance.isActive("italic"),
-      bullets: instance.isActive("bulletList"),
-      numbered: instance.isActive("orderedList"),
-      link: instance.isActive("link"),
-    };
-  }
 
   onMount(() => {
     lastValue = value;
@@ -34,21 +41,12 @@
       element: mount,
       content: value,
       contentType: "markdown",
-      enableInputRules: false,
       extensions: [
         StarterKit.configure({
-          blockquote: false,
-          code: false,
-          codeBlock: false,
-          heading: false,
+          heading: { levels: [1, 2, 3] },
           horizontalRule: false,
-          orderedList: block ? {} : false,
-          strike: false,
           underline: false,
-          bulletList: block ? {} : false,
-          listItem: block ? {} : false,
-          hardBreak: block ? {} : false,
-          link: block ? { openOnClick: false, autolink: false, linkOnPaste: false } : false,
+          link: { openOnClick: false, autolink: false, linkOnPaste: false },
         }),
         Markdown,
       ],
@@ -56,33 +54,42 @@
         attributes: {
           role: "textbox",
           "aria-label": label,
-          "aria-multiline": String(block),
+          "aria-multiline": "true",
           "data-rich-editor": "",
         },
-        handleKeyDown: (_, event) => !block && event.key === "Enter",
-        handlePaste: (view, event) => {
-          if (block || !event.clipboardData) return false;
-          const text = event.clipboardData.getData("text/plain").replace(/\s*\r?\n\s*/gu, " ");
-          view.dispatch(view.state.tr.insertText(text));
-          return true;
+        handlePaste: (_, event) => {
+          const clipboard = event.clipboardData;
+          if (!clipboard || clipboard.getData("text/html")) return false;
+          const text = clipboard.getData("text/plain");
+          return text.length > 0 && (editor?.commands.insertContent(text, { contentType: "markdown" }) ?? false);
         },
       },
       onUpdate: ({ editor: instance }) => {
         lastValue = instance.isEmpty ? "" : instance.getMarkdown();
         value = lastValue;
       },
-      onTransaction: ({ editor: instance }) => updateToolbar(instance),
+      onTransaction: ({ editor: instance }) => (toolbarState = formatting(instance)),
     });
     editor = instance;
+    toolbarState = formatting(instance);
     return () => instance.destroy();
   });
 
   $effect(() => {
-    if (editor && lastValue !== value) {
+    if (editor && !markdown && lastValue !== value) {
       lastValue = value;
       editor.commands.setContent(value, { contentType: "markdown", emitUpdate: false });
     }
   });
+
+  function selectHeading(value: string) {
+    const commands = editor?.chain().focus();
+    if (value === "1" || value === "2" || value === "3") {
+      commands?.setHeading({ level: value === "1" ? 1 : value === "2" ? 2 : 3 }).run();
+    } else {
+      commands?.setParagraph().run();
+    }
+  }
 
   function editLink() {
     url = editor?.getAttributes("link").href ?? "";
@@ -110,15 +117,37 @@
   }
 </script>
 
-<div class="rich-editor" class:block>
-  <div class="formatting" role="group" aria-label="{label} formatting">
-    <button type="button" class="bold" aria-pressed={toolbarState.bold} onclick={() => editor?.chain().focus().toggleBold().run()}>Bold</button>
-    <button type="button" class="italic" aria-pressed={toolbarState.italic} onclick={() => editor?.chain().focus().toggleItalic().run()}>Italic</button>
-    {#if block}
-      <button type="button" aria-pressed={toolbarState.bullets} onclick={() => editor?.chain().focus().toggleBulletList().run()}>Bullets</button>
-      <button type="button" aria-pressed={toolbarState.numbered} onclick={() => editor?.chain().focus().toggleOrderedList().run()}>Numbered list</button>
-      <button type="button" aria-expanded={showLink} onclick={editLink}>Link</button>
+<div class="rich-editor">
+  <div class="formatting">
+    {#if !markdown}
+      <div class="tools" role="group" aria-label="{label} formatting">
+        <select aria-label="Paragraph style" value={String(toolbarState.heading)}
+          onchange={(event) => selectHeading(event.currentTarget.value)}>
+          <option value="0">Paragraph</option>
+          <option value="1">Heading 1</option>
+          <option value="2">Heading 2</option>
+          <option value="3">Heading 3</option>
+        </select>
+        <button type="button" class="bold" aria-pressed={toolbarState.bold} onclick={() => editor?.chain().focus().toggleBold().run()}>Bold</button>
+        <button type="button" class="italic" aria-pressed={toolbarState.italic} onclick={() => editor?.chain().focus().toggleItalic().run()}>Italic</button>
+        <button type="button" aria-pressed={toolbarState.strike} onclick={() => editor?.chain().focus().toggleStrike().run()}>Strike</button>
+        <button type="button" aria-pressed={toolbarState.quote} onclick={() => editor?.chain().focus().toggleBlockquote().run()}>Quote</button>
+        <button type="button" aria-pressed={toolbarState.bullets} onclick={() => editor?.chain().focus().toggleBulletList().run()}>Bullets</button>
+        <button type="button" aria-pressed={toolbarState.numbered} onclick={() => editor?.chain().focus().toggleOrderedList().run()}>Numbered list</button>
+        <button type="button" aria-expanded={showLink} onclick={editLink}>Link</button>
+        <button type="button" aria-pressed={toolbarState.code} onclick={() => editor?.chain().focus().toggleCode().run()}>Code</button>
+        <button type="button" aria-pressed={toolbarState.codeBlock} onclick={() => editor?.chain().focus().toggleCodeBlock().run()}>Code block</button>
+        <button type="button" disabled={!toolbarState.undo} onclick={() => editor?.chain().focus().undo().run()}>Undo</button>
+        <button type="button" disabled={!toolbarState.redo} onclick={() => editor?.chain().focus().redo().run()}>Redo</button>
+      </div>
     {/if}
+    <div class="modes" role="group" aria-label="{label} editor mode">
+      <button type="button" aria-pressed={!markdown} onclick={() => (markdown = false)}>Visual</button>
+      <button type="button" aria-pressed={markdown} onclick={() => {
+        showLink = false;
+        markdown = true;
+      }}>Markdown</button>
+    </div>
   </div>
   {#if showLink}
     <div class="link-entry">
@@ -133,7 +162,10 @@
       {#if linkError}<p role="alert">{linkError}</p>{/if}
     </div>
   {/if}
-  <div bind:this={mount}></div>
+  <div hidden={markdown} bind:this={mount}></div>
+  {#if markdown}
+    <textarea aria-label="{label} Markdown" bind:value rows="6" spellcheck="false"></textarea>
+  {/if}
 </div>
 
 <style>
@@ -150,13 +182,38 @@
   }
 
   .formatting,
+  .tools,
+  .modes,
   .link-entry {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: .35rem;
+  }
+
+  .formatting,
+  .link-entry {
     padding: .375rem;
     border-bottom: 1px solid var(--border);
+  }
+
+  .modes {
+    margin-inline-start: auto;
+  }
+
+  .tools select {
+    width: auto;
+    font-size: .875rem;
+  }
+
+  textarea {
+    display: block;
+    width: 100%;
+    min-height: 6rem;
+    border: 0;
+    padding: .625rem .75rem;
+    background: transparent;
+    font-family: monospace;
   }
 
   .formatting button {
@@ -184,14 +241,10 @@
   }
 
   .rich-editor :global(.tiptap) {
-    min-height: 2.75rem;
+    min-height: 6rem;
     padding: .625rem .75rem;
     outline: none;
     overflow-wrap: anywhere;
-  }
-
-  .rich-editor.block :global(.tiptap) {
-    min-height: 6rem;
   }
 
   .rich-editor :global(.tiptap > :first-child) { margin-top: 0; }

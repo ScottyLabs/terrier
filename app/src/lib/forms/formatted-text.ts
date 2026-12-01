@@ -1,11 +1,11 @@
 import { Lexer, type Token } from "marked";
 
 export function inlineTokens(text: string) {
-  return Lexer.lexInline(text, { gfm: false });
+  return Lexer.lexInline(text, { gfm: true });
 }
 
 export function blockTokens(text: string) {
-  return Lexer.lex(text, { gfm: false });
+  return Lexer.lex(text, { gfm: true });
 }
 
 function isToken(value: unknown): value is Token {
@@ -43,10 +43,11 @@ export function safeLink(token: Token): string | undefined {
 function plainTokens(tokens: Token[]): string {
   return tokens
     .map((token) => {
-      if (token.type === "list")
+      if (token.type === "list") {
         return listItems(token)
           .map((item) => plainTokens(children(item)))
           .join(" ");
+      }
       const nested = children(token);
       return nested.length > 0 ? plainTokens(nested) : tokenText(token);
     })

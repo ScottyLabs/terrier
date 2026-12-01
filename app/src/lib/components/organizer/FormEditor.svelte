@@ -691,10 +691,10 @@
                         <fieldset class="question-settings" aria-label={isDisplayContent(field.type) ? "Content settings" : "Question settings"}>
                         {#if field.type === "display_text"}
                             <span>Text</span>
-                            <RichTextEditor label="Text" bind:value={field.label} block />
+                            <RichTextEditor label="Text" bind:value={field.label} />
                         {:else}
                             <span>Question</span>
-                            <RichTextEditor label="Question" bind:value={field.label} block />
+                            <RichTextEditor label="Question" bind:value={field.label} />
                         <label>
                             Input type:
                             <select

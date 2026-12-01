@@ -63,9 +63,8 @@
       {:else if access === "loading"}
         <p role="status">Checking your sign-in status...</p>
       {:else if access === "signed-out"}
-        <h1>Organizer sign-in</h1>
-        <p>Sign in to manage a hackathon.</p>
-        <p><a class="button" href={loginUrl()} rel="external">Sign in</a></p>
+        <h1>Manage a hackathon</h1>
+        <p><a href={loginUrl()} rel="external">Sign in</a> to continue.</p>
       {:else}
         <p role="alert">Couldn't check your sign-in status.</p>
         <button type="button" onclick={checkSession}>Try again</button>

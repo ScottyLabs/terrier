@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
+  import scottylabsDog from "$lib/assets/scottylabs-dog-only.svg";
   import { scottylabsTheme, themeStyle } from "$lib/themes";
 
   let { children }: { children: Snippet } = $props();
@@ -9,6 +10,7 @@
 </script>
 
 <svelte:head>
+  <link rel="icon" type="image/svg+xml" href={scottylabsDog} />
   {#each theme.fontsHrefs ?? [] as href (href)}
     <link rel="stylesheet" {href} />
   {/each}
