@@ -293,9 +293,13 @@
     <div class="sheet">
       <h1>Apply</h1>
       <p>
-        <a href={loginUrl()} rel="external" onclick={() => (signingIn = true)}>Sign in</a>
+        <a href={loginUrl("university")} rel="external" onclick={() => (signingIn = true)}>Sign in with your university</a>
         to start or continue your application.
       </p>
+      <details>
+        <summary>University not found?</summary>
+        <p><a href={loginUrl("google")} rel="external" onclick={() => (signingIn = true)}>Continue with Google</a></p>
+      </details>
     </div>
   {:else if editor}
     {@const hackathon = editor.hackathon}

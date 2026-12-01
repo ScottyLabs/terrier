@@ -277,6 +277,31 @@ fn session_id(cookie: &str) -> Id {
 }
 
 #[tokio::test]
+async fn login_can_choose_a_supported_provider() {
+    let fixture = Fixture::new().await;
+    for provider in ["university", "google"] {
+        let response = fixture
+            .request(&format!("/api/auth/login?provider={provider}"), None)
+            .await;
+        assert_eq!(response.status(), StatusCode::SEE_OTHER);
+        let location: url::Url = response.headers()[LOCATION]
+            .to_str()
+            .unwrap()
+            .parse()
+            .unwrap();
+        assert!(
+            location
+                .query_pairs()
+                .any(|(key, value)| key == "kc_idp_hint" && value == provider)
+        );
+    }
+    let response = fixture
+        .request("/api/auth/login?provider=unknown", None)
+        .await;
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
 async fn callback_rotates_session_and_preserves_destination() {
     let fixture = Fixture::new().await;
     let (pending, state) = fixture.begin().await;

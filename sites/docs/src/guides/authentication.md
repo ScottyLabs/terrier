@@ -53,3 +53,5 @@ Requests with a session cookie acquire a session-specific Valkey lock before loa
 Health, auth status, login, callback, and logout remain outside the application authentication gate. An explicit `return_to` path starts a fresh login.
 
 See [API routes and policies](/guides/api-routes/) for the own-profile policy, route registration, shared errors, and typed client usage.
+
+Applicants can start with university sign-in or open **University not found?** to continue with Google. Terrier sends the provider choice to the Keycloak realm using the configured `university` and `google` broker aliases. The Keycloak account identifies the applicant. Applicants who switch providers need to link both identities to the same Keycloak account to keep access to their application.

@@ -22,8 +22,10 @@ export async function loadSession() {
 }
 
 /** Sign-in link that returns to the current page afterwards. */
-export function loginUrl() {
+export function loginUrl(provider?: "university" | "google") {
   const here = `${location.pathname}${location.search}`;
 
-  return `/api/auth/login?return_to=${encodeURIComponent(here)}`;
+  const params = new URLSearchParams({ return_to: here });
+  if (provider) params.set("provider", provider);
+  return `/api/auth/login?${params}`;
 }

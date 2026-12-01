@@ -413,6 +413,8 @@ export interface components {
       suggestions?: string[];
     };
     /** @enum {string} */
+    LoginProvider: "university" | "google";
+    /** @enum {string} */
     OrganizerCapability:
       | "application_management"
       | "judging_management"
@@ -553,6 +555,8 @@ export interface operations {
       query?: {
         /** @description Local application path after sign-in */
         return_to?: string;
+        /** @description Optional upstream sign-in provider */
+        provider?: components["schemas"]["LoginProvider"];
       };
       header?: never;
       path?: never;

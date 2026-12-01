@@ -22,7 +22,7 @@ const RETURN_TO: &str = "return_to";
 pub(super) const CSRF: &str = "csrf";
 
 #[derive(utoipa::OpenApi)]
-#[openapi(paths(finish_login, callback, logout, status))]
+#[openapi(paths(finish_login, callback, logout, status), components(schemas(LoginProvider)))]
 pub struct AuthApiDoc;
 
 mod client;
@@ -74,6 +74,23 @@ pub fn routes(config: Arc<AuthConfig>, client: OidcClient, state: AppState) -> R
 #[derive(Deserialize)]
 struct LoginQuery {
     return_to: Option<String>,
+    provider: Option<LoginProvider>,
+}
+
+#[derive(Clone, Copy, Deserialize, utoipa::ToSchema)]
+#[serde(rename_all = "snake_case")]
+enum LoginProvider {
+    University,
+    Google,
+}
+
+impl LoginProvider {
+    fn alias(self) -> &'static str {
+        match self {
+            Self::University => "university",
+            Self::Google => "google",
+        }
+    }
 }
 
 pub fn local_return_path(path: &str) -> Result<&str, ApiError> {
@@ -96,7 +113,8 @@ pub fn local_return_path(path: &str) -> Result<&str, ApiError> {
 }
 
 #[utoipa::path(get, path = "/api/auth/login", tag = "auth",
-    params(("return_to" = Option<String>, Query, description = "Local application path after sign-in")),
+    params(("return_to" = Option<String>, Query, description = "Local application path after sign-in"),
+        ("provider" = Option<LoginProvider>, Query, description = "Optional upstream sign-in provider")),
     responses((status = 303, description = "Redirect to Keycloak or the requested page"),
         (status = 400, body = crate::error::ErrorResponse),
         (status = 500, body = crate::error::ErrorResponse)))]
@@ -126,7 +144,12 @@ async fn finish_login(
         local_return_path(&destination)?;
         return Ok(Redirect::to(&destination));
     }
-    Ok(Redirect::to(client.begin(&session).await?.as_str()))
+    let mut url = client.begin(&session).await?;
+    if let Some(provider) = query.provider {
+        url.query_pairs_mut()
+            .append_pair("kc_idp_hint", provider.alias());
+    }
+    Ok(Redirect::to(url.as_str()))
 }
 
 #[derive(Deserialize)]
