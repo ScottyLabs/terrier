@@ -8,7 +8,7 @@ use axum::{
         Query, State,
         rejection::{JsonRejection, QueryRejection},
     },
-    routing::get,
+    routing::{get, post},
 };
 use sea_orm::{
     ActiveEnum, ActiveModelTrait, ColumnTrait, DatabaseTransaction, DbBackend, EntityTrait,
@@ -41,7 +41,12 @@ use crate::{
 };
 
 #[derive(OpenApi)]
-#[openapi(paths(list_applications, read_application, save_application))]
+#[openapi(paths(
+    list_applications,
+    read_application,
+    save_application,
+    withdraw_application
+))]
 pub struct ApplicationsApiDoc;
 
 pub fn routes() -> Router<AppState> {
@@ -51,13 +56,17 @@ pub fn routes() -> Router<AppState> {
             "/hackathons/{slug}/applications/{user_id}",
             get(read_application).put(save_application),
         )
+        .route(
+            "/hackathons/{slug}/applications/{user_id}/withdraw",
+            post(withdraw_application),
+        )
 }
 
 #[derive(Serialize, ToSchema)]
 struct Application {
     id: String,
     user_id: String,
-    /// `pending`, `accepted`, `rejected` or `waitlisted`; `null` while still a draft.
+    /// `pending`, `accepted`, `rejected`, `waitlisted` or `withdrawn`; `null` while still a draft.
     status: Option<String>,
     /// The latest submitted revision, keyed by question `id`. Empty until the first submission.
     #[schema(value_type = BTreeMap<String, Answer>)]
@@ -258,6 +267,59 @@ async fn save_application(
     };
     let saved = audited!(audit, scope, |db| {
         write_application(db, &applicant, answers, input.submit, input.version).await
+    })
+    .await?;
+    Ok(Json(Application::view(saved, ApplicationAccess::Owner)?))
+}
+
+#[derive(Deserialize, ToSchema)]
+struct WithdrawApplication {
+    version: i32,
+}
+
+#[utoipa::path(post, path = "/api/hackathons/{slug}/applications/{user_id}/withdraw", tag = "applications",
+    params(("slug" = String, Path, description = "Hackathon slug"),
+        ("user_id" = String, Path, description = "The signed-in user's Terrier UUID")),
+    request_body = WithdrawApplication,
+    responses((status = 200, body = Application),
+        (status = 400, body = crate::error::ErrorResponse),
+        (status = 401, body = crate::error::ErrorResponse),
+        (status = 403, body = crate::error::ErrorResponse),
+        (status = 404, body = crate::error::ErrorResponse),
+        (status = 409, body = crate::error::ErrorResponse),
+        (status = 500, body = crate::error::ErrorResponse)))]
+async fn withdraw_application(
+    auth: Auth<OwnApplication>,
+    audit: Audit,
+    input: Result<Json<WithdrawApplication>, JsonRejection>,
+) -> Result<Json<Application>, ApiError> {
+    let Json(input) =
+        input.map_err(|_error| ApiError::BadRequest("Invalid JSON request.".into()))?;
+    let applicant = auth.data;
+    let saved = audited!(audit, Scope::Hackathon(applicant.hackathon_id), |db| {
+        let current = application::Entity::find()
+            .filter(application::Column::UserId.eq(applicant.user_id))
+            .filter(application::Column::HackathonId.eq(applicant.hackathon_id))
+            .filter(application::Column::IsActive.eq(true))
+            .lock_exclusive()
+            .one(db)
+            .await?
+            .ok_or(ApiError::NotFound)?;
+        if current.status == Some(db_enum::ApplicationStatus::Withdrawn) {
+            return Ok(current);
+        }
+        if current.version != input.version {
+            return Err(ApiError::Conflict(STALE.into()));
+        }
+        if current.status != Some(db_enum::ApplicationStatus::Pending) {
+            return Err(ApiError::Conflict(
+                "Only applications under review can be withdrawn.".into(),
+            ));
+        }
+
+        let mut change = application::ActiveModel::from(current);
+        change.status = Set(Some(db_enum::ApplicationStatus::Withdrawn));
+        Ok(change.update(db).await?)
     })
     .await?;
     Ok(Json(Application::view(saved, ApplicationAccess::Owner)?))

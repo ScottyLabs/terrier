@@ -94,7 +94,7 @@ To deactivate the hackathon, send `{"version": 1, "is_active": false}` with the 
 | Question property | Rule |
 | -- | -- |
 | `id` | Up to 64 lowercase letters, digits and underscores, starting with a letter; unique in the form. Keep it when renaming or reordering a question, because answers are stored under it |
-| `label` | The question text, 1 to 255 characters |
+| `label` | The question prompt or text block, 1 to 10,000 characters. Supports formatting and lists. |
 | `type` | One of the types below |
 | `required` | `true` or `false`. Drafts may leave required questions blank; submitting may not |
 | `show_when` | Optional rule with `field_id` and `value`. The referenced question must appear earlier in the form. |
@@ -103,9 +103,12 @@ To deactivate the hackathon, send `{"version": 1, "is_active": false}` with the 
 | `type` | Answer |
 | -- | -- |
 | `text` | One line, up to 255 characters |
-| `long_text` | Up to 10,000 characters |
+| `long_text` | Up to 10,000 characters. Optional `max_words` and `max_characters` apply tighter limits. |
 | `email` | An email address |
-| `url` | A link starting with `http://` or `https://` |
+| `phone` | A valid international phone number including its country code |
+| `date` | A calendar date in `YYYY-MM-DD` format |
+| `location` | A city or region. Configure `location.suggestions` for autocomplete and `location.multiple` to collect a list. |
+| `url` | A link starting with `http://` or `https://`. Optional `link_rules` accepts `https_required` and an exact `hostname`. |
 | `number` | Any number, including decimals |
 | `integer` | A whole number |
 | `single_choice` | One option `id` |
@@ -115,9 +118,11 @@ To deactivate the hackathon, send `{"version": 1, "is_active": false}` with the 
 
 In the form editor, open the question you want to show conditionally. Under **Show only when**, choose an earlier question and an answer. For example, set College to show only when School is Carnegie Mellon University (`"show_when": {"field_id": "school", "value": "cmu"}`). The rule matches the option ID for a single-choice question, a selected option ID for a multiple-choice question, or `true` or `false` for a checkbox. An unanswered checkbox counts as unchecked. Choose **Always show** to remove the rule.
 
-Try both paths in the live preview. When a question is hidden, its answer stays in the applicant's draft and reappears if the question becomes visible again. A submission requires answers only to visible required questions and excludes hidden answers.
+Use **Add Other with text input** to add an Other choice and a required follow-up that appears only when that choice is selected. Try both paths in the live preview. When a question is hidden, its answer stays in the applicant's draft and reappears if the question becomes visible again. A submission requires answers only to visible required questions and excludes hidden answers.
 
 Each `file` question needs upload rules under the same key in `file_fields`, and a `file_fields` key used by a question must be a `file` question. The default `resume` rules match a file question with the ID `resume`.
+
+Applicants can withdraw an application that is under review. A withdrawn application keeps its submission and history for application managers. Applicants cannot edit or resubmit it.
 
 You can change the form after people start applying. Applicants keep their answers to removed questions, and an answer that no longer fits an edited question must be fixed before the applicant can submit again.
 

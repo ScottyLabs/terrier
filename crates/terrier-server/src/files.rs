@@ -512,12 +512,19 @@ async fn record_upload(
         .map_err(ApiError::Internal)
 }
 
+#[derive(Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+struct DownloadQuery {
+    /// Show a PDF in the browser when supported.
+    preview: Option<bool>,
+}
+
 /// Sends a stored application file to its owner or, once submitted, to application managers.
 #[utoipa::path(get, path = "/api/hackathons/{slug}/applications/{user_id}/files/{file_id}",
     tag = "applications",
     params(("slug" = String, Path, description = "Hackathon slug"),
         ("user_id" = String, Path, description = "Applicant's Terrier user UUID"),
-        ("file_id" = String, Path, description = "File ID returned by the upload")),
+        ("file_id" = String, Path, description = "File ID returned by the upload"), DownloadQuery),
     responses((status = 200, description = "The file contents", content_type = "application/octet-stream"),
         (status = 400, body = ErrorResponse),
         (status = 401, body = ErrorResponse),
@@ -528,7 +535,9 @@ async fn download_file(
     auth: Auth<ReadApplicationFile>,
     State(state): State<AppState>,
     Extension(storage): Extension<Storage>,
+    query: Result<Query<DownloadQuery>, QueryRejection>,
 ) -> Result<Response, ApiError> {
+    let Query(query) = query.map_err(|_| ApiError::BadRequest("Invalid file query.".into()))?;
     let (target, file_id) = auth.data;
     if target.access == ApplicationAccess::Organizer {
         return Err(ApiError::Forbidden);
@@ -548,7 +557,7 @@ async fn download_file(
         .map_err(ApiError::Internal)?;
     let disposition = disposition(
         &attachment.filename,
-        attachment.content_type == "application/pdf",
+        query.preview == Some(true) && attachment.content_type == "application/pdf",
     );
     Ok((
         [

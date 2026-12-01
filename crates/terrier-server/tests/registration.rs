@@ -925,3 +925,58 @@ async fn form_edits_keep_saved_answers() -> anyhow::Result<()> {
     assert_eq!(submitted["data"], kept);
     app.close().await
 }
+
+#[tokio::test]
+async fn applicant_can_withdraw_a_pending_application() -> anyhow::Result<()> {
+    let app = TestApp::new().await?;
+    hackathon(&app, "withdrawal", "1 day").await?;
+    let owner = app.login("withdrawal-owner").await?;
+    let other = app.login("withdrawal-other").await?;
+    let path = format!("/api/hackathons/withdrawal/applications/{}", owner.user_id);
+    let endpoint = format!("{path}/withdraw");
+
+    let (status, submitted) = put(
+        &app,
+        &owner,
+        &path,
+        json!({"data": {"school": "CMU"}, "submit": true}),
+    )
+    .await?;
+    assert_eq!(status, StatusCode::OK);
+    let body = json!({"version": submitted["version"]});
+    let (status, _) = send(
+        &app,
+        Some(&other),
+        Method::POST,
+        &endpoint,
+        Some(body.clone()),
+    )
+    .await?;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+
+    let (status, withdrawn) = send(
+        &app,
+        Some(&owner),
+        Method::POST,
+        &endpoint,
+        Some(body.clone()),
+    )
+    .await?;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(withdrawn["status"], "withdrawn");
+    assert_eq!(withdrawn["data"], submitted["data"]);
+    assert_eq!(withdrawn["submitted_at"], submitted["submitted_at"]);
+    let (status, retry) = send(&app, Some(&owner), Method::POST, &endpoint, Some(body)).await?;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(retry["version"], withdrawn["version"]);
+
+    let (status, _) = put(
+        &app,
+        &owner,
+        &path,
+        json!({"data": {"school": "CMU"}, "submit": true, "version": withdrawn["version"]}),
+    )
+    .await?;
+    assert_eq!(status, StatusCode::CONFLICT);
+    app.close().await
+}

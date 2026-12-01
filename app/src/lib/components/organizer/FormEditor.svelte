@@ -23,6 +23,9 @@
         text: "Short text",
         long_text: "Long text",
         email: "Email",
+        phone: "Phone number",
+        date: "Date",
+        location: "Location",
         url: "URL",
         integer: "Whole number",
         number: "Decimal number",
@@ -380,6 +383,13 @@
 
         field.type = type;
 
+        if (type !== "location") delete field.location;
+        if (type !== "url") delete field.link_rules;
+        if (type !== "long_text") {
+            delete field.max_words;
+            delete field.max_characters;
+        }
+
         if (isChoiceType(type)) {
             if (field.options === undefined) {
                 field.options = [];
@@ -411,6 +421,26 @@
             id: generateId("opt"),
             label: "",
         });
+    }
+
+    function addOther(section: Section, rowIndex: number, field: Field) {
+        const option = { id: generateId("opt"), label: "Other" };
+        (field.options ??= []).push(option);
+        section.rows.splice(rowIndex + 1, 0, [{
+            ...newField(),
+            label: "Please specify",
+            required: true,
+            show_when: { field_id: field.id, value: option.id },
+        }]);
+    }
+
+    function setLinkRules(field: Field, httpsRequired: boolean, hostname: string) {
+        const domain = hostname.trim().toLowerCase();
+        if (httpsRequired || domain) {
+            field.link_rules = { https_required: httpsRequired, hostname: domain || undefined };
+        } else {
+            delete field.link_rules;
+        }
     }
 
     function removeOption(field: Field, optionId: string) {
@@ -664,7 +694,7 @@
                             <RichTextEditor label="Text" bind:value={field.label} block />
                         {:else}
                             <span>Question</span>
-                            <RichTextEditor label="Question" bind:value={field.label} />
+                            <RichTextEditor label="Question" bind:value={field.label} block />
                         <label>
                             Input type:
                             <select
@@ -675,6 +705,9 @@
                                 <option value="text">Short text</option>
                                 <option value="long_text">Long text</option>
                                 <option value="email">Email</option>
+                                <option value="phone">Phone number</option>
+                                <option value="date">Date</option>
+                                <option value="location">Location</option>
                                 <option value="url">URL</option>
                                 <option value="integer">Integer (whole number)</option>
                                 <option value="number">Number (decimal allowed)</option>
@@ -684,6 +717,36 @@
                                 <option value="file">File upload</option>
                             </select>
                         </label>
+
+                        {#if field.type === "long_text"}
+                            <label>Maximum words <input type="number" min="1" max="10000" bind:value={field.max_words} /></label>
+                            <label>Maximum characters <input type="number" min="1" max="10000" bind:value={field.max_characters} /></label>
+                        {:else if field.type === "location"}
+                            <label>
+                                <input type="checkbox" checked={field.location?.multiple ?? false}
+                                    onchange={(event) => field.location = { ...field.location, multiple: event.currentTarget.checked }} />
+                                Allow multiple locations
+                            </label>
+                            <label>
+                                Suggested cities or regions (one per line)
+                                <textarea rows="4" value={field.location?.suggestions?.join("\n") ?? ""}
+                                    onchange={(event) => field.location = {
+                                        ...field.location,
+                                        suggestions: event.currentTarget.value.split("\n").map((line) => line.trim()).filter(Boolean),
+                                    }}></textarea>
+                            </label>
+                        {:else if field.type === "url"}
+                            <label>
+                                <input type="checkbox" checked={field.link_rules?.https_required ?? false}
+                                    onchange={(event) => setLinkRules(field, event.currentTarget.checked, field.link_rules?.hostname ?? "")} />
+                                Require HTTPS
+                            </label>
+                            <label>
+                                Allowed domain
+                                <input type="text" placeholder="github.com" value={field.link_rules?.hostname ?? ""}
+                                    onchange={(event) => setLinkRules(field, field.link_rules?.https_required ?? false, event.currentTarget.value)} />
+                            </label>
+                        {/if}
 
                         {#if isChoiceType(field.type)}
                             <div>
@@ -722,6 +785,9 @@
                                 >
                                     + Add option
                                 </button>
+                                {#if !field.options?.some((option) => option.label.trim().toLowerCase() === "other")}
+                                    <button type="button" onclick={() => addOther(section, rowIndex, field)}>+ Add Other with text input</button>
+                                {/if}
                             </div>
                         {/if}
 

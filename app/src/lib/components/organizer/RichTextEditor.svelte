@@ -13,7 +13,7 @@
   let mount: HTMLDivElement;
   let editor = $state.raw<Editor>();
   let lastValue = "";
-  let toolbarState = $state({ bold: false, italic: false, bullets: false, link: false });
+  let toolbarState = $state({ bold: false, italic: false, bullets: false, numbered: false, link: false });
   let showLink = $state(false);
   let url = $state("");
   let linkError = $state("");
@@ -23,6 +23,7 @@
       bold: instance.isActive("bold"),
       italic: instance.isActive("italic"),
       bullets: instance.isActive("bulletList"),
+      numbered: instance.isActive("orderedList"),
       link: instance.isActive("link"),
     };
   }
@@ -41,7 +42,7 @@
           codeBlock: false,
           heading: false,
           horizontalRule: false,
-          orderedList: false,
+          orderedList: block ? {} : false,
           strike: false,
           underline: false,
           bulletList: block ? {} : false,
@@ -115,6 +116,7 @@
     <button type="button" class="italic" aria-pressed={toolbarState.italic} onclick={() => editor?.chain().focus().toggleItalic().run()}>Italic</button>
     {#if block}
       <button type="button" aria-pressed={toolbarState.bullets} onclick={() => editor?.chain().focus().toggleBulletList().run()}>Bullets</button>
+      <button type="button" aria-pressed={toolbarState.numbered} onclick={() => editor?.chain().focus().toggleOrderedList().run()}>Numbered list</button>
       <button type="button" aria-expanded={showLink} onclick={editLink}>Link</button>
     {/if}
   </div>

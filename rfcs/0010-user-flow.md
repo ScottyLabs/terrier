@@ -75,7 +75,8 @@ This represents a potential participant who has submitted an application. This r
 
 - View submitted application
 - Edit application fields that are flagged as editable post-submission (e.g., display name, dietary restrictions, shirt size)[^1]
-- View application status (submitted, accepted, rejected, waitlisted)
+- View application status (submitted, accepted, rejected, waitlisted, withdrawn)
+- Withdraw an application under review. Withdrawal retains the submission and prevents resubmission.
 - View reimbursement request status, if applicable (see `reimbursement-applied`)
 
 > **Note:** The application form system should support a per-field flag indicating whether a field is editable after submission. For changes to non-editable fields, applicants must contact the organizing team directly, and an `application-manager` can make the edit on their behalf.

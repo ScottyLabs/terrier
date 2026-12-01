@@ -166,6 +166,22 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/hackathons/{slug}/applications/{user_id}/withdraw": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post: operations["withdraw_application"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/hackathons/{slug}/organizers": {
     parameters: {
       query?: never;
@@ -267,7 +283,7 @@ export interface components {
       /** @description Uploaded files. Application managers see only files used by a submitted revision. */
       files: components["schemas"]["FileInfo"][];
       id: string;
-      /** @description `pending`, `accepted`, `rejected` or `waitlisted`; `null` while still a draft. */
+      /** @description `pending`, `accepted`, `rejected`, `waitlisted` or `withdrawn`; `null` while still a draft. */
       status?: string | null;
       submitted_at?: string | null;
       user_id: string;
@@ -319,6 +335,12 @@ export interface components {
        */
       id: string;
       label: string;
+      link_rules?: components["schemas"]["LinkRules"] | null;
+      location?: components["schemas"]["LocationRules"] | null;
+      /** Format: int32 */
+      max_characters?: number | null;
+      /** Format: int32 */
+      max_words?: number | null;
       /** @description Choices for `single_choice` and `multi_choice`; omitted for other types. */
       options?: components["schemas"]["FieldOption"][];
       /** @description Submitting requires an answer. A required checkbox must be checked. */
@@ -336,6 +358,9 @@ export interface components {
       | "text"
       | "long_text"
       | "email"
+      | "phone"
+      | "date"
+      | "location"
       | "url"
       | "number"
       | "integer"
@@ -378,6 +403,14 @@ export interface components {
       slug: string;
       /** Format: int32 */
       version: number;
+    };
+    LinkRules: {
+      hostname?: string | null;
+      https_required?: boolean;
+    };
+    LocationRules: {
+      multiple?: boolean;
+      suggestions?: string[];
     };
     /** @enum {string} */
     OrganizerCapability:
@@ -463,6 +496,10 @@ export interface components {
       value: components["schemas"]["VisibilityValue"];
     };
     VisibilityValue: string | boolean;
+    WithdrawApplication: {
+      /** Format: int32 */
+      version: number;
+    };
   };
   responses: never;
   parameters: never;
@@ -1103,7 +1140,10 @@ export interface operations {
   };
   download_file: {
     parameters: {
-      query?: never;
+      query?: {
+        /** @description Show a PDF in the browser when supported. */
+        preview?: boolean;
+      };
       header?: never;
       path: {
         /** @description Hackathon slug */
@@ -1151,6 +1191,82 @@ export interface operations {
         };
       };
       404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  withdraw_application: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Hackathon slug */
+        slug: string;
+        /** @description The signed-in user's Terrier UUID */
+        user_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["WithdrawApplication"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Application"];
+        };
+      };
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      409: {
         headers: {
           [name: string]: unknown;
         };

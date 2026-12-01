@@ -1,6 +1,9 @@
 <script lang="ts">
+  import LocationInput from "./LocationInput.svelte";
+  import PhoneInput from "./PhoneInput.svelte";
   import FormattedText from "./FormattedText.svelte";
   import { answerNumber, answerText } from "./answers";
+  import { textAnswerError, wordCount } from "./validation";
   import type {
     Answer,
     AttachedFile,
@@ -12,7 +15,7 @@
   let {
     field,
     value = $bindable(),
-    error,
+    error: serverError,
     readonly = false,
     upload,
     files = {},
@@ -28,6 +31,7 @@
   } = $props();
 
   const id = $derived(`field-${field.id}`);
+  const labelId = $derived(`${id}-label`);
   const errorId = $derived(`${id}-error`);
   const hintId = $derived(`${id}-hint`);
   const offered = $derived(new Set((field.options ?? []).map((option) => option.id)));
@@ -37,6 +41,9 @@
   const text = $derived(answerText(value));
   const chosen = $derived(Array.isArray(value) ? value : []);
   const attached = $derived(field.type === "file" && text ? (files[text] ?? null) : null);
+
+  let touched = $state(false);
+  const error = $derived(serverError ?? (!readonly && touched ? textAnswerError(field, text) : undefined));
 
   let uploading = $state(false);
   let uploadError = $state<string | null>(null);
@@ -101,33 +108,37 @@
 </script>
 
 {#snippet title()}
-  <FormattedText text={field.label} />{#if field.required}<span class="mark" aria-hidden="true">{" *"}</span><span
-      class="visually-hidden">{" (required)"}</span
-    >{/if}
+  <div><FormattedText text={field.label} block /></div>
+  {#if field.required}
+    <span class="mark" aria-hidden="true">*</span>
+    <span class="visually-hidden"> (required)</span>
+  {/if}
 {/snippet}
 
 <div class="field">
   {#if field.type === "checkbox"}
-    <label>
+    <div class="checkbox-field">
       <input
         {id}
         type="checkbox"
         checked={value === true}
         disabled={readonly}
+        aria-labelledby={labelId}
         aria-invalid={Boolean(error)}
         aria-describedby={error ? errorId : undefined}
         onchange={(event) => (value = event.currentTarget.checked)}
       />
-      {@render title()}
-    </label>
+      <div id={labelId} class="prompt">{@render title()}</div>
+    </div>
   {:else if field.type === "single_choice" || field.type === "multi_choice"}
+    <div id={labelId} class="prompt">{@render title()}</div>
     <!-- Radio buttons cannot be marked invalid one by one, so their group is. -->
     <fieldset
+      aria-labelledby={labelId}
       role={field.type === "single_choice" ? "radiogroup" : undefined}
       aria-invalid={field.type === "single_choice" ? Boolean(error) : undefined}
       aria-describedby={error ? errorId : undefined}
     >
-      <legend>{@render title()}</legend>
       {#each field.options ?? [] as option (option.id)}
         <label>
           {#if field.type === "single_choice"}
@@ -155,21 +166,42 @@
       {/each}
     </fieldset>
   {:else}
-    <label for={id}>{@render title()}</label>
+    <div id={labelId} class="prompt">{@render title()}</div>
     {#if field.type === "long_text"}
       <textarea
         {id}
+        aria-labelledby={labelId}
         rows="5"
         maxlength="10000"
         value={text}
         readonly={readonly}
         aria-invalid={Boolean(error)}
-        aria-describedby={error ? errorId : undefined}
+        aria-describedby={[field.max_words || field.max_characters ? hintId : "", error ? errorId : ""].filter(Boolean).join(" ") || undefined}
+        onblur={() => (touched = true)}
         oninput={(event) => (value = event.currentTarget.value)}
       ></textarea>
+      {#if field.max_words || field.max_characters}
+        <p id={hintId} class="hint">
+          {#if field.max_words}{wordCount(text)} / {field.max_words} words{/if}
+          {#if field.max_words && field.max_characters} · {/if}
+          {#if field.max_characters}{Array.from(text).length} / {field.max_characters} characters{/if}
+        </p>
+      {/if}
+    {:else if field.type === "location"}
+      <LocationInput {id} {labelId} rules={field.location} value={value ?? undefined} {readonly}
+        errorId={error ? errorId : undefined}
+        onchange={(answer) => (value = answer)}
+      />
+    {:else if field.type === "phone"}
+      <PhoneInput {id} {labelId} {text} {readonly}
+        errorId={error ? errorId : undefined}
+        onblur={() => (touched = true)}
+        onchange={(number) => (value = number)}
+      />
     {:else if field.type === "number" || field.type === "integer"}
       <input
         {id}
+        aria-labelledby={labelId}
         type="number"
         step={field.type === "integer" ? "1" : "any"}
         inputmode={field.type === "integer" ? "numeric" : "decimal"}
@@ -195,6 +227,7 @@
               <span aria-hidden="true">{uploading ? "Uploading..." : text ? "Replace file" : "Choose file"}</span>
               <input
                 {id}
+                aria-labelledby={labelId}
                 type="file"
                 {accept}
                 disabled={readonly || uploading}
@@ -216,10 +249,13 @@
     {:else}
       <input
         {id}
+        aria-labelledby={labelId}
         type={field.type === "email"
         ? "email"
         : field.type === "url"
         ? "url"
+        : field.type === "date"
+        ? "date"
         : "text"}
         autocomplete={field.type === "text" ? "off" : undefined}
         maxlength={field.type === "text" ? 255 : undefined}
@@ -227,12 +263,13 @@
         readonly={readonly}
         aria-invalid={Boolean(error)}
         aria-describedby={error ? errorId : undefined}
+        onblur={() => (touched = true)}
         oninput={(event) => (value = event.currentTarget.value)}
       />
     {/if}
   {/if}
   {#if error || uploadError}
-    <p id={errorId} class="error">{uploadError ?? error}</p>
+    <p id={errorId} class="error" role="alert">{uploadError ?? error}</p>
   {/if}
 </div>
 
@@ -240,6 +277,21 @@
   .field {
     margin-block: 1rem;
   }
+  .prompt {
+    display: flex;
+    align-items: baseline;
+    gap: .3rem;
+    margin-bottom: .5rem;
+    font-weight: 500;
+  }
+
+  .checkbox-field {
+    display: flex;
+    align-items: flex-start;
+    gap: .5rem;
+  }
+
+
   .error {
     color: var(--error);
   }

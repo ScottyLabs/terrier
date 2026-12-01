@@ -327,7 +327,7 @@ The generated enum reference reflects the migration values:
 
 | Type | Values |
 | -- | -- |
-| `application_status` | `pending`, `accepted`, `rejected`, `waitlisted` |
+| `application_status` | `pending`, `accepted`, `rejected`, `waitlisted`, `withdrawn` |
 | `attendance_status` | `pending`, `confirmed`, `declined`, `expired`, `revoked` |
 | `audit_action` | `created`, `updated`, `deactivated`, `restored`, `automatic`, `accessed` |
 | `audit_resource` | `user`, `hackathon`, `invitation`, `user_hackathon_role`, `application`, `reimbursement_application`, `team`, `team_member`, `project`, `sponsor_org`, `prize_track`, `project_track_sub`, `judge_track_assign`, `event`, `event_check_in`, `evaluation`, `sponsor`, `organizer` |

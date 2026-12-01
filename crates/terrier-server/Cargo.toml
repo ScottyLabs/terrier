@@ -29,6 +29,7 @@ openidconnect = { version = "4.1.0", default-features = false, features = [
   "rustls-tls",
   "timing-resistant-secret-traits",
 ] }
+phonenumber = "0.3.10"
 sea-orm = { version = "2.0.4", default-features = false, features = [
   "macros",
   "runtime-tokio-rustls",

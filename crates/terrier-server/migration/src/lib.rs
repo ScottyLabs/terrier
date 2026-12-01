@@ -6,6 +6,7 @@ mod m20261105_161638_oidc_identity;
 mod m20261107_205124_reconcile_database_rfc;
 mod m20261107_210438_audit_transactions;
 mod m20261121_120000_application_files;
+mod m20261130_235900_application_withdrawal;
 
 pub struct Migrator;
 
@@ -18,6 +19,7 @@ impl MigratorTrait for Migrator {
             Box::new(m20261107_205124_reconcile_database_rfc::Migration),
             Box::new(m20261107_210438_audit_transactions::Migration),
             Box::new(m20261121_120000_application_files::Migration),
+            Box::new(m20261130_235900_application_withdrawal::Migration),
         ]
     }
 }

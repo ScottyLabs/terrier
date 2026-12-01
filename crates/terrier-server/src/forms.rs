@@ -45,9 +45,35 @@ pub struct Field {
     /// Choices for `single_choice` and `multi_choice`; omitted for other types.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub options: Vec<FieldOption>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_words: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_characters: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link_rules: Option<LinkRules>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub location: Option<LocationRules>,
     /// Show this item only when an earlier choice or checkbox matches.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub show_when: Option<VisibilityRule>,
+}
+
+#[derive(Clone, Deserialize, Serialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct LocationRules {
+    #[serde(default)]
+    pub multiple: bool,
+    #[serde(default)]
+    pub suggestions: Vec<String>,
+}
+
+#[derive(Clone, Deserialize, Serialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct LinkRules {
+    #[serde(default)]
+    pub https_required: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hostname: Option<String>,
 }
 
 #[derive(Clone, Deserialize, Serialize, ToSchema)]
@@ -98,6 +124,9 @@ pub enum FieldType {
     /// Up to 10,000 characters
     LongText,
     Email,
+    Phone,
+    Date,
+    Location,
     /// An `http` or `https` link
     Url,
     /// Any number, including decimals
@@ -251,17 +280,57 @@ impl Form {
                 );
             }
             earlier.insert(field.id.as_str(), field);
-            if field.kind == FieldType::DisplayText {
-                if field.label.trim().is_empty() || field.label.chars().count() > LONG_TEXT_LIMIT {
-                    errors.insert(at("label"), "Use 1 to 10,000 characters.".into());
-                }
-            } else if !is_label(&field.label) {
-                errors.insert(at("label"), "Use 1 to 255 characters.".into());
+            if field.label.trim().is_empty() || field.label.chars().count() > LONG_TEXT_LIMIT {
+                errors.insert(at("label"), "Use 1 to 10,000 characters.".into());
             }
             if !field.kind.accepts_answer() && field.required {
                 errors.insert(
                     at("required"),
                     "Display content cannot require an answer.".into(),
+                );
+            }
+            for (key, limit) in [
+                ("max_words", field.max_words),
+                ("max_characters", field.max_characters),
+            ] {
+                if let Some(limit) = limit
+                    && (field.kind != FieldType::LongText
+                        || limit == 0
+                        || limit as usize > LONG_TEXT_LIMIT)
+                {
+                    errors.insert(
+                        at(key),
+                        "Use a limit from 1 to 10,000 on a long text question.".into(),
+                    );
+                }
+            }
+            if let Some(rules) = &field.link_rules {
+                if field.kind != FieldType::Url {
+                    errors.insert(
+                        at("link_rules"),
+                        "Link rules require a URL question.".into(),
+                    );
+                }
+                if let Some(hostname) = &rules.hostname
+                    && !matches!(url::Host::parse(hostname), Ok(url::Host::Domain(domain)) if domain.eq_ignore_ascii_case(hostname) && hostname.contains('.') && !hostname.ends_with('.'))
+                {
+                    errors.insert(
+                        at("link_rules.hostname"),
+                        "Enter a domain such as github.com.".into(),
+                    );
+                }
+            }
+            if let Some(location) = &field.location
+                && (field.kind != FieldType::Location
+                    || location.suggestions.len() > 1000
+                    || location
+                        .suggestions
+                        .iter()
+                        .any(|item| !is_label(item) || item.contains(['\r', '\n'])))
+            {
+                errors.insert(
+                    at("location"),
+                    "Use at most 1,000 single-line location suggestions.".into(),
                 );
             }
             let choice = matches!(field.kind, FieldType::SingleChoice | FieldType::MultiChoice);
@@ -372,7 +441,7 @@ impl Form {
                 Some(answer) if !required_on_submit && unchanged(&field.id, answer) => {}
                 Some(answer) => {
                     if let Err(message) = field.check(answer, required_on_submit) {
-                        errors.insert(field.id.clone(), message.into());
+                        errors.insert(field.id.clone(), message);
                     }
                 }
             }
@@ -392,7 +461,38 @@ fn is_blank(answer: &Value) -> bool {
 }
 
 impl Field {
-    fn check(&self, answer: &Value, submit: bool) -> Result<(), &'static str> {
+    fn check(&self, answer: &Value, submit: bool) -> Result<(), String> {
+        if let Some(text) = answer.as_str() {
+            if let Some(limit) = self.max_words
+                && text.split_whitespace().count() > limit as usize
+            {
+                return Err(format!("Use at most {limit} words."));
+            }
+            if let Some(limit) = self.max_characters
+                && text.chars().count() > limit as usize
+            {
+                return Err(format!("Use at most {limit} characters."));
+            }
+        }
+        if self.kind == FieldType::Url
+            && let Some(rules) = &self.link_rules
+            && let Some(Ok(link)) = answer.as_str().map(url::Url::parse)
+        {
+            if rules.https_required && link.scheme() != "https" {
+                return Err("Enter a link starting with https://.".into());
+            }
+            if let Some(hostname) = &rules.hostname
+                && !link
+                    .host_str()
+                    .is_some_and(|host| host.eq_ignore_ascii_case(hostname))
+            {
+                return Err(format!("Enter a link on {hostname}."));
+            }
+        }
+        self.check_type(answer, submit).map_err(str::to_owned)
+    }
+
+    fn check_type(&self, answer: &Value, submit: bool) -> Result<(), &'static str> {
         match self.kind {
             FieldType::DisplayText => Err("Display content cannot be answered."),
             FieldType::Text => match answer.as_str() {
@@ -409,6 +509,52 @@ impl Field {
                 }
                 Some(_) => Ok(()),
                 None => Err("Enter text."),
+            },
+            FieldType::Phone => match answer.as_str() {
+                Some(text)
+                    if text.trim().starts_with('+')
+                        && phonenumber::parse(None, text).is_ok_and(|number| number.is_valid()) =>
+                {
+                    Ok(())
+                }
+                _ => Err("Enter a valid phone number with its country code."),
+            },
+            FieldType::Location => {
+                let valid = |value: &Value| {
+                    value
+                        .as_str()
+                        .is_some_and(|item| is_label(item) && !item.contains(['\r', '\n']))
+                };
+                if self.location.as_ref().is_some_and(|rules| rules.multiple) {
+                    let locations = answer.as_array().ok_or("Add locations one at a time.")?;
+                    let mut seen = HashSet::new();
+                    if locations.len() > 20
+                        || !locations.iter().all(|value| {
+                            valid(value)
+                                && seen.insert(
+                                    value.as_str().unwrap_or_default().trim().to_lowercase(),
+                                )
+                        })
+                    {
+                        return Err("Enter up to 20 distinct locations.");
+                    }
+                    Ok(())
+                } else if valid(answer) {
+                    Ok(())
+                } else {
+                    Err("Enter a city or region.")
+                }
+            }
+            FieldType::Date => match answer.as_str() {
+                Some(text)
+                    if text.len() == 10
+                        && sea_orm::prelude::Date::parse_from_str(text, "%Y-%m-%d")
+                            .is_ok_and(|date| date.format("%Y-%m-%d").to_string() == text)
+                        && !text.starts_with("0000") =>
+                {
+                    Ok(())
+                }
+                _ => Err("Enter a valid calendar date."),
             },
             FieldType::Email => match answer.as_str() {
                 Some(text) if is_email(text) => Ok(()),
@@ -475,6 +621,69 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn checks_multiple_locations() {
+        let form = Form::parse(&json!({"sections": [{"title": "Sponsors", "rows": [
+            [{"id": "work", "label": "Work locations", "type": "location", "required": false,
+                "location": {"multiple": true, "suggestions": ["Pittsburgh, PA"]}}]
+        ]}]}))
+        .unwrap();
+        let check = |answers: Value| form.check(answers.as_object().unwrap(), &Map::new(), true);
+        assert!(check(json!({})).is_empty());
+        assert!(check(json!({"work": ["Pittsburgh, PA", "Boston, MA"]})).is_empty());
+        assert!(!check(json!({"work": ["Boston, MA", "  boston, MA  "]})).is_empty());
+        assert!(!check(json!({"work": "Boston, MA"})).is_empty());
+    }
+
+    #[test]
+    fn checks_international_phone_numbers() {
+        let form = Form::parse(&json!({"sections": [{"title": "Contact", "rows": [
+            [{"id": "phone", "label": "Phone", "type": "phone", "required": true}]
+        ]}]}))
+        .unwrap();
+        let check = |number| {
+            let answers = json!({"phone": number});
+            form.check(answers.as_object().unwrap(), &Map::new(), true)
+        };
+        assert!(check("+1 412 268 2000").is_empty());
+        assert!(check("+44 20 7946 0958").is_empty());
+        assert!(!check("1").is_empty());
+        assert!(!check("e").is_empty());
+        assert!(!check("+1 111 111 1111").is_empty());
+    }
+
+    #[test]
+    fn checks_calendar_dates_and_configured_limits() {
+        let form = Form::parse(&json!({"sections": [{"title": "Questions", "rows": [
+            [{"id": "date", "label": "Date", "type": "date", "required": true}],
+            [{"id": "site", "label": "Profile", "type": "url", "required": true,
+                "link_rules": {"https_required": true, "hostname": "github.com"}}],
+            [{"id": "essay", "label": "Essay", "type": "long_text", "required": true,
+                "max_words": 2, "max_characters": 10}]
+        ]}]}))
+        .unwrap();
+        let check = |answers: Value| form.check(answers.as_object().unwrap(), &Map::new(), true);
+
+        assert!(
+            check(
+                json!({"date": "2028-02-29", "site": "https://github.com/octocat",
+            "essay": "two words"})
+            )
+            .is_empty()
+        );
+        let errors = check(
+            json!({"date": "2026-02-29", "site": "http://github.com/octocat", "essay": "a b c"}),
+        );
+        assert_eq!(errors.len(), 3);
+        assert_eq!(errors["essay"], "Use at most 2 words.");
+        let errors = check(
+            json!({"date": "2028-02-29", "site": "https://github.com.example.org/",
+            "essay": "oneverylongword"}),
+        );
+        assert_eq!(errors["site"], "Enter a link on github.com.");
+        assert_eq!(errors["essay"], "Use at most 10 characters.");
+    }
 
     fn form() -> Form {
         Form::parse(&json!({"sections": [

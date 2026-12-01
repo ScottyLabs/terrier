@@ -222,6 +222,26 @@ function validateVisibility(field: Field, earlier: ReadonlyMap<string, Field>): 
   ];
 }
 
+function validateFieldRules(field: Field) {
+  const errors: ValidationError[] = [];
+  for (const [unit, limit] of [
+    ["word", field.max_words],
+    ["character", field.max_characters],
+  ] as const) {
+    if (typeof limit === "number" && (!Number.isInteger(limit) || limit < 1 || limit > 10_000)) {
+      errors.push({ fieldId: field.id, message: `Use a ${unit} limit from 1 to 10,000.` });
+    }
+  }
+  const hostname = field.link_rules?.hostname ?? "";
+  if (
+    hostname &&
+    !/^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/iu.test(hostname)
+  ) {
+    errors.push({ fieldId: field.id, message: "Enter a domain such as github.com." });
+  }
+  return errors;
+}
+
 export function validateForm(form: Form, fileFields: FileFields) {
   const errors: ValidationError[] = [];
   const earlier = new Map<string, Field>();
@@ -232,7 +252,7 @@ export function validateForm(form: Form, fileFields: FileFields) {
 
   for (const field of (form.sections ?? []).flatMap((section) => section.rows.flat())) {
     const display = isDisplayContent(field.type);
-    const maxLength = field.type === "display_text" ? 10_000 : 255;
+    const maxLength = 10_000;
     if (!field.label.trim() || Array.from(field.label).length > maxLength) {
       const label = field.type === "display_text" ? "Text" : "Question";
       errors.push({
@@ -258,6 +278,8 @@ export function validateForm(form: Form, fileFields: FileFields) {
         message: "Duplicate question ID.",
       });
     }
+
+    errors.push(...validateFieldRules(field));
 
     errors.push(...validateVisibility(field, earlier));
     earlier.set(field.id, field);

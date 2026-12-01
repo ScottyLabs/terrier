@@ -14,6 +14,8 @@ pub enum ApplicationStatus {
     Rejected,
     #[sea_orm(string_value = "waitlisted")]
     Waitlisted,
+    #[sea_orm(string_value = "withdrawn")]
+    Withdrawn,
 }
 #[derive(Debug, Clone, PartialEq, Eq, EnumIter, DeriveActiveEnum, Serialize, Deserialize)]
 #[sea_orm(rs_type = "String", db_type = "Enum", enum_name = "attendance_status")]

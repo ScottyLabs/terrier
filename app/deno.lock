@@ -10,6 +10,7 @@
     "npm:@tiptap/pm@^3.35.1": "3.35.1",
     "npm:@tiptap/starter-kit@^3.35.1": "3.35.1",
     "npm:@types/node@^24.10.1": "24.13.2",
+    "npm:libphonenumber-js@^1.13.17": "1.13.17",
     "npm:marked@^18.3.0": "18.3.0",
     "npm:openapi-fetch@0.16": "0.16.0",
     "npm:openapi-typescript@^7.12.0": "7.13.0_typescript@5.9.3",
@@ -772,6 +773,9 @@
     "kleur@4.1.5": {
       "integrity": "sha512-o+NO+8WrRiQEE4/7nwRJhN1HWpVmJm511pBHUxPLtp0BUISzlBplORYSmTclCnJvQq2tKu/sgl3xVpkc7ZWuQQ=="
     },
+    "libphonenumber-js@1.13.17": {
+      "integrity": "sha512-V92dxRHhYTsHF5B6IjR8rtKW6qL7xKuERPFFqZt7XQl8A+NikbwEzjhxGpM+R6JnWjaL7/wokWSdTG/eyYAscQ=="
+    },
     "linkifyjs@4.4.0": {
       "integrity": "sha512-InTexvtbai+2c+dEVGcc6O6P2DMVIiwD9a/i4zFroazOIYLOS6FSVmAJ7kFeumnCMx6/gQqNAkbUvgMubV4+MA=="
     },
@@ -1141,6 +1145,7 @@
         "npm:@tiptap/pm@^3.35.1",
         "npm:@tiptap/starter-kit@^3.35.1",
         "npm:@types/node@^24.10.1",
+        "npm:libphonenumber-js@^1.13.17",
         "npm:marked@^18.3.0",
         "npm:openapi-fetch@0.16",
         "npm:openapi-typescript@^7.12.0",

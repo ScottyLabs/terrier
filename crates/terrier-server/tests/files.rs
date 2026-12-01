@@ -263,6 +263,18 @@ async fn applicant_uploads_replaces_and_submits_a_resume() -> anyhow::Result<()>
     assert_eq!(response.headers()[X_CONTENT_TYPE_OPTIONS], "nosniff");
     assert_eq!(to_bytes(response.into_body(), 1 << 20).await?, PDF);
 
+    let preview = download(
+        &app,
+        &hacker,
+        &format!("{application}/files/{first_id}?preview=true"),
+    )
+    .await?;
+    assert_eq!(preview.status(), StatusCode::OK);
+    assert_eq!(
+        preview.headers()[CONTENT_DISPOSITION],
+        "inline; filename=\"My Resume.pdf\""
+    );
+
     app.close().await
 }
 

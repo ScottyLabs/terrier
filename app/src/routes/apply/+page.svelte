@@ -26,6 +26,9 @@
   let signingIn = false;
   let signingOut = $state(false);
   let signOutError = $state<string | null>(null);
+  let confirmWithdrawal = $state(false);
+  let withdrawing = $state(false);
+  let withdrawalError = $state<string | null>(null);
 
   const application = $derived(editor?.application ?? null);
   const status = $derived(editor?.status ?? null);
@@ -55,7 +58,7 @@
         file.id,
         {
           filename: file.filename,
-          href: `/api/hackathons/${encodeURIComponent(editor?.slug ?? "")}/applications/${application?.user_id ?? ""}/files/${file.id}`,
+          href: `/api/hackathons/${encodeURIComponent(editor?.slug ?? "")}/applications/${application?.user_id ?? ""}/files/${file.id}?preview=true`,
         } satisfies AttachedFile,
       ]),
     ),
@@ -67,6 +70,8 @@
         return { label: "Draft", kind: "neutral" };
       case "pending":
         return { label: "Under review", kind: "warning" };
+      case "withdrawn":
+        return { label: "Withdrawn", kind: "neutral" };
       case "accepted":
         return { label: "Accepted", kind: "success" };
       case "waitlisted":
@@ -215,6 +220,35 @@
     }
   }
 
+  async function withdrawApplication() {
+    if (!editor || !application || editor.signedOut || withdrawing || submitting || signingOut) return;
+    withdrawing = true;
+    withdrawalError = null;
+
+    try {
+      await editor.sync();
+      if (editor.status !== "pending" || !editor.application || editor.signedOut) {
+        withdrawalError = "This application can no longer be withdrawn.";
+        return;
+      }
+      const { data, error } = await api.POST("/api/hackathons/{slug}/applications/{user_id}/withdraw", {
+        params: { path: { slug: editor.slug, user_id: editor.session.user.id } },
+        body: { version: editor.application.version },
+      });
+      if (error) {
+        withdrawalError = error.message;
+        return;
+      }
+      editor.application = data;
+      receipt = null;
+      confirmWithdrawal = false;
+    } catch {
+      withdrawalError = "Couldn't withdraw your application. Try again.";
+    } finally {
+      withdrawing = false;
+    }
+  }
+
   async function viewApplication() {
     receipt = null;
     await tick();
@@ -267,11 +301,29 @@
     {@const hackathon = editor.hackathon}
 
     <div class="account-actions">
-      <button type="button" class="secondary" disabled={signingOut || submitting || uploadsInFlight > 0} onclick={signOut}>
+      <button type="button" class="secondary" disabled={signingOut || withdrawing || submitting || uploadsInFlight > 0} onclick={signOut}>
         {signingOut ? "Signing out..." : "Sign out"}
       </button>
       {#if signOutError}<p role="alert">{signOutError}</p>{/if}
     </div>
+
+    {#if status === "pending" && !editor.signedOut}
+      <div class="withdrawal">
+        {#if confirmWithdrawal}
+          <p>Withdraw this application? You won’t be able to resubmit it.</p>
+          <button type="button" class="danger" disabled={withdrawing || signingOut || submitting || uploadsInFlight > 0} onclick={withdrawApplication}>
+            {withdrawing ? "Withdrawing..." : "Confirm withdrawal"}
+          </button>
+          <button type="button" class="secondary" disabled={withdrawing} onclick={() => {
+            confirmWithdrawal = false;
+            withdrawalError = null;
+          }}>Keep application</button>
+        {:else}
+          <button type="button" class="secondary" onclick={() => (confirmWithdrawal = true)}>Withdraw application</button>
+        {/if}
+      </div>
+    {/if}
+    {#if withdrawalError}<p role="alert">{withdrawalError}</p>{/if}
 
     {#snippet badge()}
       {#if application}
@@ -293,7 +345,9 @@
             <p>Attendance: {application.attendance_status}.</p>
           {/if}
         {/if}
-        {#if decided}
+        {#if status === "withdrawn"}
+          <p>You withdrew this application.</p>
+        {:else if decided}
           <p>This application has been decided and can no longer be edited.</p>
         {:else if !editor?.editable}
           <p>The application deadline has passed.</p>
@@ -340,6 +394,8 @@
 
     {#if signingOut}
       <div class="sheet"><p role="status">Signing out...</p></div>
+    {:else if withdrawing}
+      <div class="sheet"><p role="status">Withdrawing your application...</p></div>
     {:else if receipt && application?.status === "pending"}
       <section class="sheet receipt" aria-labelledby="receipt-heading">
         <span class="receipt-icon" aria-hidden="true"></span>
@@ -419,6 +475,10 @@
   .account-actions {
     margin-bottom: 1rem;
     text-align: end;
+  }
+
+  .withdrawal {
+    margin-bottom: 1rem;
   }
 
   .intro-copy {

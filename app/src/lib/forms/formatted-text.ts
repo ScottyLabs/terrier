@@ -43,6 +43,10 @@ export function safeLink(token: Token): string | undefined {
 function plainTokens(tokens: Token[]): string {
   return tokens
     .map((token) => {
+      if (token.type === "list")
+        return listItems(token)
+          .map((item) => plainTokens(children(item)))
+          .join(" ");
       const nested = children(token);
       return nested.length > 0 ? plainTokens(nested) : tokenText(token);
     })
@@ -50,5 +54,9 @@ function plainTokens(tokens: Token[]): string {
 }
 
 export function plainPrompt(text: string): string {
-  return plainTokens(inlineTokens(text));
+  return blockTokens(text)
+    .map((token) => plainTokens([token]))
+    .join(" ")
+    .replaceAll(/\s+/gu, " ")
+    .trim();
 }

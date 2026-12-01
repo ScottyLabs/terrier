@@ -26,11 +26,19 @@
 {#snippet blocks(tokens: Token[])}
   {#each tokens as token, index (index)}
     {#if token.type === "list"}
-      <ul>
-        {#each listItems(token) as item, itemIndex (itemIndex)}
+      {@const items = listItems(token)}
+      {#snippet renderItems()}
+        {#each items as item, itemIndex (itemIndex)}
           <li>{@render blocks(children(item))}</li>
         {/each}
-      </ul>
+      {/snippet}
+      {#if "ordered" in token && token.ordered}
+        <ol start={"start" in token && typeof token.start === "number" ? token.start : undefined}>
+          {@render renderItems()}
+        </ol>
+      {:else}
+        <ul>{@render renderItems()}</ul>
+      {/if}
     {:else if token.type === "paragraph" || token.type === "text"}
       <p>{@render inline(children(token).length > 0 ? children(token) : [token])}</p>
     {:else if token.type !== "space"}
@@ -47,16 +55,17 @@
 
 <style>
   p,
-  ul {
+  ul,
+  ol {
     margin: 0;
   }
 
-  p + :is(p, ul),
-  ul + :is(p, ul) {
+  :is(p, ul, ol) + :is(p, ul, ol) {
     margin-top: .75rem;
   }
 
-  ul {
+  ul,
+  ol {
     padding-inline-start: 1.25rem;
   }
 </style>
