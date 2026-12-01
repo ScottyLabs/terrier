@@ -120,7 +120,7 @@ Questions and text blocks share the same editor. Use **Visual** for the formatti
 
 In the form editor, open the question you want to show conditionally. Under **Show only when**, choose an earlier question and an answer. For example, set College to show only when School is Carnegie Mellon University (`"show_when": {"field_id": "school", "value": "cmu"}`). The rule matches the option ID for a single-choice question, a selected option ID for a multiple-choice question, or `true` or `false` for a checkbox. An unanswered checkbox counts as unchecked. Choose **Always show** to remove the rule.
 
-Use **Add Other with text input** to add an Other choice and a required follow-up that appears only when that choice is selected. Try both paths in the live preview. When a question is hidden, its answer stays in the applicant's draft and reappears if the question becomes visible again. A submission requires answers only to visible required questions and excludes hidden answers.
+Use **Add Other with text input** to add an Other choice and a required text input that appears beside Other when that choice is selected. Try both paths in the live preview. When a question is hidden, its answer stays in the applicant's draft and reappears if the question becomes visible again. A submission requires answers only to visible required questions and excludes hidden answers.
 
 Each `file` question needs upload rules under the same key in `file_fields`, and a `file_fields` key used by a question must be a `file` question. The default `resume` rules match a file question with the ID `resume`.
 

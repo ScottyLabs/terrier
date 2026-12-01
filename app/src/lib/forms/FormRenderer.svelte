@@ -1,9 +1,13 @@
 <script lang="ts">
+  import { answerText } from "./answers";
+  import { plainPrompt } from "./formatted-text";
   import Field from "./Field.svelte";
   import FormattedText from "./FormattedText.svelte";
   import { formFields, hiddenFields } from "./form";
   import type {
     Answers,
+    Field as Question,
+    Section,
     AttachedFile,
     FieldErrors,
     FileRules,
@@ -38,6 +42,25 @@
     hidden?: ReadonlySet<string>;
   } = $props();
 
+  function inlineOtherFields(section: Section) {
+    const pairs = new Map<string, Question>();
+    const ambiguous = new Set<string>();
+    const fields = section.rows.flat();
+    for (const field of fields) {
+      const rule = field.show_when;
+      if (field.type !== "text" || !rule || typeof rule.value !== "string") continue;
+      const source = fields.find((candidate) => candidate.id === rule.field_id);
+      if (source?.type !== "single_choice" && source?.type !== "multi_choice") continue;
+      const option = source.options?.find((candidate) => candidate.id === rule.value);
+      if (!option || !/^other\b/iu.test(option.label.trim())) continue;
+      const key = `${source.id}:${option.id}`;
+      if (pairs.has(key)) ambiguous.add(key);
+      pairs.set(key, field);
+    }
+    for (const key of ambiguous) pairs.delete(key);
+    return pairs;
+  }
+
   const hiddenIds = $derived(hidden ?? hiddenFields(form, answers));
   const required = $derived(
     formFields(form).some((field) => field.required && !hiddenIds.has(field.id)),
@@ -48,6 +71,8 @@
   <p class="hint"><span class="mark" aria-hidden="true">*</span> Indicates required question</p>
 {/if}
 {#each form.sections ?? [] as section, sectionIndex (sectionIndex)}
+  {@const otherFields = inlineOtherFields(section)}
+  {@const inlineIds = new Set([...otherFields.values()].map((field) => field.id))}
   <section class="form-section">
     <h2>{section.title}</h2>
     {#if section.description}
@@ -57,7 +82,7 @@
       <p class="description">There are no questions to answer in this section.</p>
     {/if}
     {#each section.rows as row, rowIndex (rowIndex)}
-      {@const visibleRow = row.filter((field) => !hiddenIds.has(field.id))}
+      {@const visibleRow = row.filter((field) => !hiddenIds.has(field.id) && !inlineIds.has(field.id))}
       {#if visibleRow.length}
         <div class="row">
           {#each visibleRow as field (field.id)}
@@ -73,7 +98,33 @@
                   {upload}
                   {files}
                   rules={fileRules[field.id]}
-                />
+                >
+                  {#snippet optionContent(optionId)}
+                    {@const followup = otherFields.get(`${field.id}:${optionId}`)}
+                    {#if followup && !hiddenIds.has(followup.id)}
+                      {@const errorId = `field-${followup.id}-error`}
+                      <div class="other-input">
+                        <input
+                          id="field-{followup.id}"
+                          type="text"
+                          aria-label={plainPrompt(followup.label)}
+                          aria-required={followup.required}
+                          aria-invalid={Boolean(errors[followup.id])}
+                          aria-describedby={errors[followup.id] ? errorId : undefined}
+                          placeholder="Please specify"
+                          autocomplete="off"
+                          maxlength="255"
+                          {readonly}
+                          value={answerText(answers[followup.id])}
+                          oninput={(event) => (answers[followup.id] = event.currentTarget.value)}
+                        />
+                        {#if errors[followup.id]}
+                          <p id={errorId} class="mark" role="alert">{errors[followup.id]}</p>
+                        {/if}
+                      </div>
+                    {/if}
+                  {/snippet}
+                </Field>
               </div>
             {/if}
           {/each}
@@ -120,6 +171,19 @@
     line-height: 1.55;
     white-space: pre-wrap;
     overflow-wrap: anywhere;
+  }
+
+  .other-input {
+    flex: 1 1 10rem;
+    min-width: 0;
+  }
+
+  .other-input input {
+    margin-top: 0;
+  }
+
+  .other-input p {
+    margin: .25rem 0 0;
   }
 
   .row {

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { Snippet } from "svelte";
   import LocationInput from "./LocationInput.svelte";
   import PhoneInput from "./PhoneInput.svelte";
   import FormattedText from "./FormattedText.svelte";
@@ -20,6 +21,7 @@
     upload,
     files = {},
     rules,
+    optionContent,
   }: {
     field: Field;
     value: Answer | null | undefined;
@@ -28,6 +30,7 @@
     upload?: Upload;
     files?: Record<string, AttachedFile>;
     rules?: FileRules;
+    optionContent?: Snippet<[string]>;
   } = $props();
 
   const id = $derived(`field-${field.id}`);
@@ -140,29 +143,32 @@
       aria-describedby={error ? errorId : undefined}
     >
       {#each field.options ?? [] as option (option.id)}
-        <label>
-          {#if field.type === "single_choice"}
-            <input
-              type="radio"
-              name={id}
-              value={option.id}
-              checked={value === option.id}
-              disabled={readonly}
-              onchange={() => (value = option.id)}
-            />
-          {:else}
-            <input
-              type="checkbox"
-              value={option.id}
-              checked={chosen.includes(option.id)}
-              disabled={readonly}
-              aria-invalid={Boolean(error)}
-              onchange={(event) =>
-              toggle(option.id, event.currentTarget.checked)}
-            />
-          {/if}
-          {option.label}
-        </label>
+        <div class="choice">
+          <label>
+            {#if field.type === "single_choice"}
+              <input
+                type="radio"
+                name={id}
+                value={option.id}
+                checked={value === option.id}
+                disabled={readonly}
+                onchange={() => (value = option.id)}
+              />
+            {:else}
+              <input
+                type="checkbox"
+                value={option.id}
+                checked={chosen.includes(option.id)}
+                disabled={readonly}
+                aria-invalid={Boolean(error)}
+                onchange={(event) =>
+                toggle(option.id, event.currentTarget.checked)}
+              />
+            {/if}
+            {option.label}
+          </label>
+          {@render optionContent?.(option.id)}
+        </div>
       {/each}
     </fieldset>
   {:else}
@@ -299,8 +305,18 @@
     border: none;
     padding: 0;
   }
-  label {
-    display: block;
+  .choice {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: .375rem .75rem;
+    margin-block: .25rem;
+  }
+
+  .choice label {
+    display: inline-flex;
+    align-items: baseline;
+    gap: .375rem;
   }
   .mark {
     color: var(--error);
