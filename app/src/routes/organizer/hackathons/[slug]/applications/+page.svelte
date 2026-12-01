@@ -7,7 +7,7 @@
   type Application = components["schemas"]["Application"];
   type Field = components["schemas"]["Field"];
 
-  const statuses = ["pending", "accepted", "waitlisted", "rejected"];
+  const statuses = ["pending", "accepted", "waitlisted", "rejected", "withdrawn"];
 
   let applications = $state<Application[] | null>(null);
   let failure = $state<string | null>(null);

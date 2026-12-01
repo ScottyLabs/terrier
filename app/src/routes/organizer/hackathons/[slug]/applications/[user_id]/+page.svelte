@@ -160,6 +160,8 @@
     <h2>Decision</h2>
     {#if locked}
       <p role="status">This applicant confirmed attendance, so the decision can't change.</p>
+    {:else if application.status === "withdrawn"}
+      <p role="status">This applicant withdrew their application, so it can't be decided.</p>
     {:else}
       {#if reversing}
         <label for="reason">Reason for changing the decision</label>

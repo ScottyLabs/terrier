@@ -120,6 +120,7 @@ const { data, error, response } = await api.PATCH("/api/hackathons/{slug}/applic
 - `reason` is required to change an accepted or rejected application, and is stored with the decision and in the audit log.
 - Accepting sets `attendance_status` to `pending` and `confirmation_deadline` from the hackathon's [confirmation deadline setting](hackathon-setup.md#confirmation-deadline). Waitlisting or rejecting clears both.
 - An applicant who confirmed attendance can't have their decision changed (409).
+- A withdrawn application can't be decided (409).
 - Sending the current status again returns the application unchanged.
 
 | Response | Meaning |
@@ -128,7 +129,7 @@ const { data, error, response } = await api.PATCH("/api/hackathons/{slug}/applic
 | 403 | You aren't an application manager or admin here, or you're deciding your own application |
 | 404 | No submitted application for that user |
 | 409 `stale_revision` | Reload and decide again |
-| 409 `conflict` | Show `message`: attendance is confirmed or the fixed confirmation deadline has passed |
+| 409 `conflict` | Show `message`: the application was withdrawn, attendance is confirmed, or the fixed confirmation deadline has passed |
 | 422 | `fields.status` or `fields.reason` explains what to fix |
 
 ## Export applications
