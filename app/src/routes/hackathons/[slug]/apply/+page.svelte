@@ -2,8 +2,9 @@
   import { page } from "$app/state";
   import { onMount, tick } from "svelte";
   import { api } from "$lib/api/client";
+  import type { components } from "$lib/api/schema";
   import { ApplicationEditor } from "$lib/applications/editor.svelte";
-  import { fetchApplication, OFFLINE } from "$lib/applications/requests";
+  import { fetchApplication, fetchHackathon, OFFLINE } from "$lib/applications/requests";
   import ApplicantPage from "$lib/applications/ApplicantPage.svelte";
   import ApplicationSteps from "$lib/applications/ApplicationSteps.svelte";
   import { uploadFile } from "$lib/applications/upload";
@@ -18,6 +19,7 @@
 
   /** Set when nobody was signed in on load. Signing out later is tracked by the editor. */
   let signedOut = $state(false);
+  let signedOutSettings = $state<components["schemas"]["Settings"]>();
   let editor = $state<ApplicationEditor | null>(null);
   let submitting = $state(false);
   let receipt = $state<"submitted" | "updated" | null>(null);
@@ -25,13 +27,14 @@
   let startAtReview = $state(false);
   let uploadsInFlight = $state(0);
   let signingIn = false;
-  let redirecting = $state(false);
   let signingOut = $state(false);
   let signOutError = $state<string | null>(null);
   let confirmWithdrawal = $state(false);
   let withdrawing = $state(false);
   let withdrawalError = $state<string | null>(null);
 
+  const settings = $derived(editor?.hackathon.settings ?? signedOutSettings);
+  const contactEmail = $derived(settings?.contact_email.trim());
   const application = $derived(editor?.application ?? null);
   const status = $derived(editor?.status ?? null);
   const decided = $derived(status !== null && status !== "pending");
@@ -133,8 +136,10 @@
       const session = await loadSession();
 
       if (!session) {
-        redirecting = true;
-        location.replace(loginUrl("university"));
+        const found = await fetchHackathon(slug);
+        signedOutSettings = found.hackathon?.settings;
+        signedOut = Boolean(signedOutSettings);
+        problem = found.message;
 
         return;
       }
@@ -285,8 +290,8 @@
   }
 </script>
 
-<ApplicantPage hackathonName={editor?.hackathon.settings.name} wide={Boolean(editor?.editable && !receipt)}>
-  {#if loading || redirecting}
+<ApplicantPage hackathonName={settings?.name} wide={Boolean(editor?.editable && !receipt)}>
+  {#if loading}
     <div class="sheet">
       <p role="status">Loading your application...</p>
     </div>
@@ -478,9 +483,62 @@
       />
     {/if}
   {/if}
+  {#if settings?.bug_report_url || contactEmail}
+    <nav class="support-links" aria-label="Application support">
+      {#if contactEmail}
+        <a href={`mailto:${encodeURIComponent(contactEmail).replace("%40", "@")}`}>Contact us</a>
+      {/if}
+      {#if contactEmail && settings?.bug_report_url}
+        <span class="support-divider" aria-hidden="true"></span>
+      {/if}
+      {#if settings?.bug_report_url}
+        <a href={settings.bug_report_url} target="_blank" rel="noopener noreferrer">Report a problem</a>
+      {/if}
+    </nav>
+  {/if}
 </ApplicantPage>
 
 <style>
+  .support-links {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 0.25rem 0.625rem;
+    margin-top: 0.75rem;
+  }
+
+  .support-links a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 2.75rem;
+    padding: 0 0.25rem;
+    color: var(--text-muted);
+    font-size: 0.875rem;
+    text-decoration: underline;
+    text-decoration-color: transparent;
+    text-underline-offset: 0.2em;
+  }
+
+  .support-links a:hover,
+  .support-links a:focus-visible {
+    color: var(--text);
+    text-decoration-color: currentColor;
+  }
+
+  .support-links a:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+    border-radius: 0.25rem;
+  }
+
+  .support-divider {
+    width: 0.1875rem;
+    height: 0.1875rem;
+    border-radius: 50%;
+    background: var(--text-muted);
+  }
+
   .account-actions {
     margin-bottom: 1rem;
     text-align: end;

@@ -477,6 +477,8 @@ export interface components {
       application_deadline: string;
       /** @description The application form. See `Form` for the format. */
       application_schema: components["schemas"]["Form"];
+      /** @description Optional HTTPS URL for the event's bug report form. */
+      bug_report_url?: string | null;
       contact_email: string;
       description: string;
       /** @description Upload rules keyed by application field. Omitted fields default to PDFs up to 5 MB. */

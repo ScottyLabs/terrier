@@ -47,6 +47,8 @@ struct Settings {
     description: String,
     location: String,
     contact_email: String,
+    /// Optional HTTPS URL for the event's bug report form.
+    bug_report_url: Option<String>,
     max_team_size: i32,
     max_participants: i32,
     #[schema(value_type = String, format = DateTime)]
@@ -79,6 +81,21 @@ impl Settings {
                     "Use 1 to 255 characters.".into(),
                 );
             }
+        }
+        if let Some(link) = &self.bug_report_url
+            && !url::Url::parse(link).is_ok_and(|url| {
+                link.starts_with("https://")
+                    && link.len() <= 2048
+                    && !link.chars().any(char::is_whitespace)
+                    && url.host().is_some()
+                    && url.username().is_empty()
+                    && url.password().is_none()
+            })
+        {
+            errors.insert(
+                "settings.bug_report_url".into(),
+                "Enter a valid HTTPS URL.".into(),
+            );
         }
         if self.max_team_size <= 0 || self.max_team_size > self.max_participants {
             errors.insert(
@@ -124,6 +141,7 @@ impl Settings {
             && self.description == current.description
             && self.location == current.location
             && self.contact_email == current.contact_email
+            && self.bug_report_url == current.bug_report_url
             && self.max_team_size == current.max_team_size
             && self.max_participants == current.max_participants
             && self.application_deadline == current.application_deadline
@@ -136,6 +154,7 @@ impl Settings {
         model.description = Set(self.description);
         model.location = Set(self.location);
         model.contact_email = Set(self.contact_email);
+        model.bug_report_url = Set(self.bug_report_url);
         model.max_team_size = Set(self.max_team_size);
         model.max_participants = Set(self.max_participants);
         model.application_deadline = Set(self.application_deadline);
@@ -185,6 +204,7 @@ impl TryFrom<hackathon::Model> for Hackathon {
                 description: model.description,
                 location: model.location,
                 contact_email: model.contact_email,
+                bug_report_url: model.bug_report_url,
                 max_team_size: model.max_team_size,
                 max_participants: model.max_participants,
                 application_deadline: model.application_deadline,

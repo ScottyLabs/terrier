@@ -17,6 +17,7 @@
   // Copy the starting values once; the edit page remounts this form via {#key} after saves/reloads.
   let form = $state(untrack(() => ({
     ...initial,
+    bug_report_url: initial.bug_report_url ?? "",
     application_deadline: toLocalInput(initial.application_deadline),
     team_formation_deadline: toLocalInput(initial.team_formation_deadline),
     submission_deadline: toLocalInput(initial.submission_deadline),
@@ -38,6 +39,14 @@
 
     if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/u.test(email))
       e.contact_email = "Enter a valid email address, like organizers@example.com.";
+
+    const reportUrl = form.bug_report_url.trim();
+
+    if (reportUrl) {
+      const url = URL.parse(reportUrl);
+      if (!reportUrl.startsWith("https://") || !url?.hostname || url.username || url.password || /\s/u.test(reportUrl))
+        e.bug_report_url = "Enter a valid HTTPS URL.";
+    }
 
     if (mode === "create" && !/^[a-z0-9-]+$/u.test(slug)) e.slug = "Use lowercase letters, numbers, and hyphens.";
 
@@ -65,6 +74,7 @@
     try {
       const result = await onSubmit({
         ...form,
+        bug_report_url: form.bug_report_url.trim() || null,
         application_deadline: fromLocalInput(form.application_deadline),
         team_formation_deadline: fromLocalInput(form.team_formation_deadline),
         submission_deadline: fromLocalInput(form.submission_deadline),
@@ -113,6 +123,13 @@
       <label for="contact_email">Contact email</label>
       <input id="contact_email" type="email" bind:value={form.contact_email} />
       {#if errors.contact_email}<p>{errors.contact_email}</p>{/if}
+    </div>
+    <div>
+      <label for="bug_report_url">Bug report form URL (optional)</label>
+      <input id="bug_report_url" type="url" maxlength="2048" bind:value={form.bug_report_url}
+        aria-describedby="bug_report_url_help" aria-invalid={Boolean(errors.bug_report_url)} />
+      <small id="bug_report_url_help">Applicants will see a "Report a problem" link.</small>
+      {#if errors.bug_report_url}<p role="alert">{errors.bug_report_url}</p>{/if}
     </div>
   </fieldset>
 

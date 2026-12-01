@@ -141,10 +141,12 @@ See [API errors](../reference/api-errors.md) and [Frontend development](frontend
 | Page | Purpose |
 | -- | -- |
 | `/organizer/hackathons/new` | Create a hackathon. Only global admins can create. |
-| `/organizer/hackathons/[slug]/settings` | Edit name, description, location, contact email, limits, and deadlines. |
+| `/organizer/hackathons/[slug]/settings` | Edit name, description, location, contact email, bug report form URL, limits, and deadlines. |
 | `/organizer/hackathons/[slug]/form` | Build the application form, with a live preview of what applicants see. |
 
 The new and settings pages share `HackathonSettingsForm`, which checks the same rules as the server before sending: text fields use 1 to 255 characters, the team size fits within the participant limit, and deadlines are in order. Deadlines are entered and shown in the browser's time zone, which the form displays.
+
+Applicants can use **Contact us** on the application page and before signing in. This link uses the hackathon's contact email. Set **Bug report form URL** to an HTTPS feedback form to show a **Report a problem** link on the application and its sign-in screen. Clear the field to remove the link. Only hackathon admins can change this setting.
 
 Saving sends every settings field with the `version` the page loaded. The form passes `application_schema` through unchanged so it never overwrites the form editor's work. New hackathons start with `{"sections": []}`.
 
