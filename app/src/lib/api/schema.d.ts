@@ -350,7 +350,7 @@ export interface components {
       max_characters?: number | null;
       /** Format: int32 */
       max_words?: number | null;
-      /** @description Choices for `single_choice` and `multi_choice`; omitted for other types. */
+      /** @description Choices for `single_choice`, `dropdown` and `multi_choice`; omitted for other types. */
       options?: components["schemas"]["FieldOption"][];
       /** @description Submitting requires an answer. A required checkbox must be checked. */
       required: boolean;
@@ -374,6 +374,7 @@ export interface components {
       | "number"
       | "integer"
       | "single_choice"
+      | "dropdown"
       | "multi_choice"
       | "checkbox"
       | "file"

@@ -59,7 +59,7 @@ export type ValidationError = {
 };
 
 export function isChoiceType(type: FieldType) {
-  return type === "single_choice" || type === "multi_choice";
+  return type === "single_choice" || type === "dropdown" || type === "multi_choice";
 }
 
 function isValidId(id: string) {

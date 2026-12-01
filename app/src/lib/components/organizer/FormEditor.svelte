@@ -30,6 +30,7 @@
         integer: "Whole number",
         number: "Decimal number",
         single_choice: "Single choice",
+        dropdown: "Dropdown",
         multi_choice: "Checkboxes",
         checkbox: "Checkbox",
         file: "File upload",
@@ -728,6 +729,7 @@
                                 <option value="integer">Integer (whole number)</option>
                                 <option value="number">Number (decimal allowed)</option>
                                 <option value="single_choice">Single choice (select one)</option>
+                                <option value="dropdown">Dropdown (select one from a list)</option>
                                 <option value="multi_choice">Checkboxes (select multiple)</option>
                                 <option value="checkbox">Checkbox</option>
                                 <option value="file">File upload</option>

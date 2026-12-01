@@ -99,7 +99,7 @@ To deactivate the hackathon, send `{"version": 1, "is_active": false}` with the 
 | `required` | `true` or `false`. Drafts may leave required questions blank; submitting may not |
 | `show_when` | Optional rule with `field_id` and `value`. The referenced question must appear earlier in the form. |
 | `identity` | Optional sign-in value that fills the answer: `given_name`, `family_name` or `school` on a `text` question, or `email` on an `email` question |
-| `options` | Only for `single_choice` and `multi_choice`: at least one `{id, label}`, with unique IDs following the `id` rule |
+| `options` | Only for `single_choice`, `dropdown` and `multi_choice`: at least one `{id, label}`, with unique IDs following the `id` rule |
 
 | `type` | Answer |
 | -- | -- |
@@ -113,6 +113,7 @@ To deactivate the hackathon, send `{"version": 1, "is_active": false}` with the 
 | `number` | Any number, including decimals |
 | `integer` | A whole number |
 | `single_choice` | One option `id` |
+| `dropdown` | One option `id`, picked from a dropdown list, such as a list of universities |
 | `multi_choice` | A list of distinct option `id`s |
 | `checkbox` | `true` or `false`. A required checkbox must be checked |
 | `file` | The attachment ID returned by the upload route |

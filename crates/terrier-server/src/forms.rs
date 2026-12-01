@@ -42,7 +42,7 @@ pub struct Field {
     pub kind: FieldType,
     /// Submitting requires an answer. A required checkbox must be checked.
     pub required: bool,
-    /// Choices for `single_choice` and `multi_choice`; omitted for other types.
+    /// Choices for `single_choice`, `dropdown` and `multi_choice`; omitted for other types.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub options: Vec<FieldOption>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -132,9 +132,10 @@ impl VisibilityRule {
     fn valid_for(&self, source: &Field) -> bool {
         match (&self.value, source.kind) {
             (VisibilityValue::Checked(_), FieldType::Checkbox) => true,
-            (VisibilityValue::Answer(id), FieldType::SingleChoice | FieldType::MultiChoice) => {
-                source.options.iter().any(|option| option.id == *id)
-            }
+            (
+                VisibilityValue::Answer(id),
+                FieldType::SingleChoice | FieldType::Dropdown | FieldType::MultiChoice,
+            ) => source.options.iter().any(|option| option.id == *id),
             (VisibilityValue::Answer(text), FieldType::Text) => {
                 is_label(text) && !text.contains(['\r', '\n'])
             }
@@ -177,6 +178,8 @@ pub enum FieldType {
     Integer,
     /// One option `id`
     SingleChoice,
+    /// One option `id`, picked from a dropdown list
+    Dropdown,
     /// A list of distinct option `id`s
     MultiChoice,
     /// `true` or `false`
@@ -327,7 +330,7 @@ impl Form {
                     || !earlier.get(rule.field_id.as_str()).is_some_and(|source| {
                         matches!(
                             source.kind,
-                            FieldType::SingleChoice | FieldType::MultiChoice
+                            FieldType::SingleChoice | FieldType::Dropdown | FieldType::MultiChoice
                         )
                     }))
             {
@@ -399,7 +402,10 @@ impl Form {
                     "Use at most 1,000 single-line location suggestions.".into(),
                 );
             }
-            let choice = matches!(field.kind, FieldType::SingleChoice | FieldType::MultiChoice);
+            let choice = matches!(
+                field.kind,
+                FieldType::SingleChoice | FieldType::Dropdown | FieldType::MultiChoice
+            );
             if choice && field.options.is_empty() {
                 errors.insert(at("options"), "Add at least one option.".into());
             }
@@ -647,7 +653,7 @@ impl Field {
                 Value::Number(number) if number.is_i64() || number.is_u64() => Ok(()),
                 _ => Err("Enter a whole number."),
             },
-            FieldType::SingleChoice => match answer.as_str() {
+            FieldType::SingleChoice | FieldType::Dropdown => match answer.as_str() {
                 Some(choice) if self.has_option(choice) => Ok(()),
                 _ => Err("Choose one of the options."),
             },
@@ -780,6 +786,8 @@ mod tests {
                   "options": [{"id": "s", "label": "S"}, {"id": "m", "label": "M"}]},
                  {"id": "diet", "label": "Diet", "type": "multi_choice", "required": false,
                   "options": [{"id": "vegan", "label": "Vegan"}, {"id": "halal", "label": "Halal"}]}],
+                [{"id": "school", "label": "School", "type": "dropdown", "required": false,
+                  "options": [{"id": "cmu", "label": "CMU"}, {"id": "pitt", "label": "Pitt"}]}],
                 [{"id": "conduct", "label": "Code of conduct", "type": "checkbox", "required": true}],
                 [{"id": "resume", "label": "Resume", "type": "file", "required": false}]
             ]}
@@ -927,6 +935,15 @@ mod tests {
         let mut dependent = json!({"id": "college", "label": "College", "type": "text",
             "required": true, "show_when": {"field_id": "school", "value": "cmu"}});
         assert!(Form::parse(&rows(json!([[source], [dependent]]))).is_ok());
+        let mut dropdown = source.clone();
+        dropdown["type"] = json!("dropdown");
+        let mut inline = dependent.clone();
+        inline["show_when"]["inline"] = json!(true);
+        let form = Form::parse(&rows(json!([[dropdown], [inline]])))
+            .unwrap_or_else(|errors| panic!("{errors:?}"));
+        let saved = answers(json!({"school": "cmu", "college": "Engineering"}));
+        assert!(form.check(&saved, &saved, true).is_empty());
+        assert_eq!(form.submission_answers(&saved), saved);
         for rows_value in [
             json!([[dependent], [source]]),
             json!([[source], [{
@@ -1009,7 +1026,7 @@ mod tests {
         let rules: FileFields = serde_json::from_value(json!({})).unwrap();
         assert_eq!(
             keys(form.check_file_questions(&rules)),
-            ["sections[1].rows[2][0].type"]
+            ["sections[1].rows[3][0].type"]
         );
     }
 
@@ -1028,7 +1045,7 @@ mod tests {
         );
         let all = answers(json!({
             "name": "Ada", "bio": "Line one\nLine two", "email": "ada@example.com",
-            "site": "https://example.com/ada", "year": 0, "gpa": 3.5, "shirt": "m", "diet": ["vegan", "halal"],
+            "site": "https://example.com/ada", "year": 0, "gpa": 3.5, "shirt": "m", "school": "cmu", "diet": ["vegan", "halal"],
             "conduct": false, "resume": Uuid::new_v4().to_string()
         }));
         assert!(form.check(&all, &Map::new(), false).is_empty());
@@ -1068,6 +1085,7 @@ mod tests {
             (json!({"gpa": "3.5"}), "gpa"),
             (json!({"shirt": "xl"}), "shirt"),
             (json!({"shirt": ["s"]}), "shirt"),
+            (json!({"school": "mit"}), "school"),
             (json!({"diet": ["vegan", "vegan"]}), "diet"),
             (json!({"diet": ["keto"]}), "diet"),
             (json!({"diet": "vegan"}), "diet"),

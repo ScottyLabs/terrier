@@ -86,7 +86,7 @@
     const optionLabel = (id: string) =>
       field.options?.find((option) => option.id === id)?.label ?? "Option no longer available";
 
-    if (field.type === "single_choice" && typeof value === "string") return optionLabel(value);
+    if ((field.type === "single_choice" || field.type === "dropdown") && typeof value === "string") return optionLabel(value);
     if (Array.isArray(value)) {
       return value.length ? (field.type === "multi_choice" ? value.map(optionLabel) : value).join(", ") : "Not answered";
     }

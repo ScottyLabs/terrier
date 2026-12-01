@@ -53,7 +53,7 @@
       const rule = field.show_when;
       if (field.type !== "text" || !rule?.inline || typeof rule.value !== "string") continue;
       const source = fields.find((candidate) => candidate.id === rule.field_id);
-      if (source?.type !== "single_choice" && source?.type !== "multi_choice") continue;
+      if (source?.type !== "single_choice" && source?.type !== "dropdown" && source?.type !== "multi_choice") continue;
       const option = source.options?.find((candidate) => candidate.id === rule.value);
       if (!option) continue;
       const key = `${source.id}:${option.id}`;

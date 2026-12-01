@@ -196,6 +196,24 @@
           {#if field.max_characters}{Array.from(text).length} / {field.max_characters} characters{/if}
         </p>
       {/if}
+    {:else if field.type === "dropdown"}
+      <div class="choice dropdown">
+        <select
+          {id}
+          aria-labelledby={labelId}
+          value={text}
+          disabled={readonly}
+          aria-invalid={Boolean(error)}
+          aria-describedby={error ? errorId : undefined}
+          onchange={(event) => (value = event.currentTarget.value)}
+        >
+          <option value="">Choose one</option>
+          {#each field.options ?? [] as option (option.id)}
+            <option value={option.id}>{option.label}</option>
+          {/each}
+        </select>
+        {#if text}{@render optionContent?.(text)}{/if}
+      </div>
     {:else if field.type === "location"}
       <LocationInput {id} {labelId} rules={field.location} value={value ?? undefined} {readonly}
         errorId={error ? errorId : undefined}
@@ -315,6 +333,13 @@
     align-items: baseline;
     gap: .375rem .75rem;
     margin-block: .25rem;
+  }
+
+  .dropdown select {
+    flex: 1 1 10rem;
+    min-width: 0;
+    width: auto;
+    margin-top: 0;
   }
 
   .choice label {
