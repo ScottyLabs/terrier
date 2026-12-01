@@ -81,6 +81,9 @@ pub struct LinkRules {
 pub struct VisibilityRule {
     pub field_id: String,
     pub value: VisibilityValue,
+    /// Place a short-text follow-up beside the selected option.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inline: Option<bool>,
 }
 
 #[derive(Clone, Deserialize, Serialize, ToSchema)]
@@ -277,6 +280,16 @@ impl Form {
                 errors.insert(
                     at("show_when"),
                     "Choose an answer from an earlier choice or checkbox question.".into(),
+                );
+            }
+            if let Some(rule) = &field.show_when
+                && rule.inline == Some(true)
+                && (field.kind != FieldType::Text
+                    || !matches!(rule.value, VisibilityValue::OptionId(_)))
+            {
+                errors.insert(
+                    at("show_when.inline"),
+                    "Only short text can appear beside a choice.".into(),
                 );
             }
             earlier.insert(field.id.as_str(), field);

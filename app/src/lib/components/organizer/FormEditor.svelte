@@ -382,6 +382,7 @@
         const previousType = field.type;
 
         field.type = type;
+        if (type !== "text" && field.show_when) delete field.show_when.inline;
 
         if (type !== "location") delete field.location;
         if (type !== "url") delete field.link_rules;
@@ -430,7 +431,7 @@
             ...newField(),
             label: "Please specify",
             required: true,
-            show_when: { field_id: field.id, value: option.id },
+            show_when: { field_id: field.id, value: option.id, inline: true },
         }]);
     }
 
@@ -844,7 +845,7 @@
                         </label>
 
                         {/if}
-                        {@render visibilitySettings(field)}
+                        {@render visibilitySettings(field, section)}
                         <button type="button" class="danger" onclick={() => takeField(section, rowIndex, index)}>
                             {isDisplayContent(field.type) ? "Remove content" : "Remove question"}
                         </button>
@@ -874,7 +875,7 @@
 </div>
 </div>
 
-{#snippet visibilitySettings(field: Field)}
+{#snippet visibilitySettings(field: Field, section: Section)}
     {@const sources = visibilitySources(field)}
     {@const source = sources.find((candidate) => candidate.id === field.show_when?.field_id)}
     {#if sources.length || field.show_when}
@@ -910,6 +911,16 @@
                         {/each}
                     </select>
                 </label>
+                {#if field.type === "text" && typeof rule.value === "string" && rule.value &&
+                    section.rows.some((row) => row.some((candidate) => candidate.id === source.id))}
+                    <label>
+                        <input type="checkbox" checked={rule.inline ?? false} onchange={(event) => {
+                            if (event.currentTarget.checked) rule.inline = true;
+                            else delete rule.inline;
+                        }} />
+                        Show text box beside the selected option
+                    </label>
+                {/if}
             {/if}
         </div>
     {/if}

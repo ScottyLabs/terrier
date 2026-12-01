@@ -495,6 +495,8 @@ export interface components {
     };
     VisibilityRule: {
       field_id: string;
+      /** @description Place a short-text follow-up beside the selected option. */
+      inline?: boolean | null;
       value: components["schemas"]["VisibilityValue"];
     };
     VisibilityValue: string | boolean;
