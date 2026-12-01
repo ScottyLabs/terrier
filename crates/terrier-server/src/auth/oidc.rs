@@ -22,7 +22,10 @@ const RETURN_TO: &str = "return_to";
 pub(super) const CSRF: &str = "csrf";
 
 #[derive(utoipa::OpenApi)]
-#[openapi(paths(finish_login, callback, logout, status), components(schemas(LoginProvider)))]
+#[openapi(
+    paths(finish_login, callback, logout, status),
+    components(schemas(LoginProvider))
+)]
 pub struct AuthApiDoc;
 
 mod client;
