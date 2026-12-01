@@ -11,6 +11,7 @@
   let {
     form,
     startAtReview = false,
+    stepKey,
     answers = $bindable(),
     errors = {},
     upload,
@@ -25,6 +26,7 @@
   }: {
     form: Form;
     startAtReview?: boolean;
+    stepKey?: string;
     answers: Answers;
     errors?: FieldErrors;
     upload?: Upload;
@@ -44,17 +46,27 @@
     submit: Snippet;
   } = $props();
 
-  let step = $state<number | null>(null);
+  let step = $state<string | null>(null);
   let panel: HTMLFormElement | undefined = $state();
 
-  const sections = $derived(form.sections ?? []);
   const hidden = $derived(hiddenFields(form, answers));
+  const entries = $derived((form.sections ?? []).flatMap((section, index) => {
+    const fields = formFields({ sections: [section] }).filter((field) => !hidden.has(field.id));
+    const hasVisibleContent = section.rows.some((row) => row.some((field) => !hidden.has(field.id)));
+    return hasVisibleContent ? [{ section, fields, key: String(index) }] : [];
+  }));
+  const sections = $derived(entries.map(({ section }) => section));
+  const visibleQuestions = $derived(entries.map(({ fields }) => fields));
   const reviewStep = $derived(sections.length);
-  // Organizers can remove sections while the preview is open.
-  const current = $derived(Math.min(step ?? (startAtReview ? reviewStep : 0), reviewStep));
-  const visibleQuestions = $derived(sections.map((section) =>
-    formFields({ sections: [section] }).filter((field) => !hidden.has(field.id))
-  ));
+  const current = $derived.by(() => {
+    if (step === "review" || (step === null && startAtReview)) return reviewStep;
+    return Math.max(0, entries.findIndex(({ key }) => key === step));
+  });
+
+  $effect(() => {
+    if (stepKey) step = sessionStorage.getItem(stepKey);
+  });
+
   const required = $derived(visibleQuestions[current]?.some((field) => field.required));
   const flagged = $derived(
     visibleQuestions.map((fields) => fields.some((field) => errors[field.id] !== undefined)),
@@ -77,7 +89,8 @@
   }
 
   async function go(next: number) {
-    step = next;
+    step = entries[next]?.key ?? "review";
+    if (stepKey) sessionStorage.setItem(stepKey, step);
     await tick();
     panel?.focus({ preventScroll: true });
     scrollTo({ top: 0 });

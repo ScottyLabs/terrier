@@ -322,6 +322,7 @@
     {:else if editor.editable}
       <ApplicationSteps
         {startAtReview}
+        stepKey={`terrier:step:${editor.slug}:${editor.session.user.id}`}
         form={hackathon.settings.application_schema}
         bind:answers={editor.answers}
         errors={shownErrors}
