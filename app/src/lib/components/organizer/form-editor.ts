@@ -213,11 +213,20 @@ function validateVisibility(field: Field, earlier: ReadonlyMap<string, Field>): 
 
   const source = earlier.get(rule.field_id);
   if (source && visibilityChoices(source).some((choice) => choice.value === rule.value)) return [];
+  if (
+    source?.type === "text" &&
+    typeof rule.value === "string" &&
+    rule.value.trim() !== "" &&
+    rule.value.length <= 255 &&
+    !/[\r\n]/u.test(rule.value)
+  ) {
+    return [];
+  }
 
   return [
     {
       fieldId: field.id,
-      message: "Choose an answer from an earlier choice or checkbox question.",
+      message: "Choose an earlier question and the answer that shows this one.",
     },
   ];
 }

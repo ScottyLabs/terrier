@@ -122,7 +122,9 @@ pub struct VisibilityRule {
 #[derive(Clone, Deserialize, Serialize, ToSchema)]
 #[serde(untagged)]
 pub enum VisibilityValue {
-    OptionId(String),
+    /// An option `id` of a choice question, or the text a short text answer must equal,
+    /// ignoring case and surrounding spaces
+    Answer(String),
     Checked(bool),
 }
 
@@ -130,8 +132,11 @@ impl VisibilityRule {
     fn valid_for(&self, source: &Field) -> bool {
         match (&self.value, source.kind) {
             (VisibilityValue::Checked(_), FieldType::Checkbox) => true,
-            (VisibilityValue::OptionId(id), FieldType::SingleChoice | FieldType::MultiChoice) => {
+            (VisibilityValue::Answer(id), FieldType::SingleChoice | FieldType::MultiChoice) => {
                 source.options.iter().any(|option| option.id == *id)
+            }
+            (VisibilityValue::Answer(text), FieldType::Text) => {
+                is_label(text) && !text.contains(['\r', '\n'])
             }
             _ => false,
         }
@@ -142,11 +147,12 @@ impl VisibilityRule {
             VisibilityValue::Checked(value) => {
                 answer.and_then(Value::as_bool).unwrap_or(false) == *value
             }
-            VisibilityValue::OptionId(id) => {
-                answer.and_then(Value::as_str) == Some(id)
-                    || answer
-                        .and_then(Value::as_array)
-                        .is_some_and(|items| items.iter().any(|item| item.as_str() == Some(id)))
+            VisibilityValue::Answer(expected) => {
+                answer.and_then(Value::as_str).is_some_and(|text| {
+                    text.trim().to_lowercase() == expected.trim().to_lowercase()
+                }) || answer
+                    .and_then(Value::as_array)
+                    .is_some_and(|items| items.iter().any(|item| item.as_str() == Some(expected)))
             }
         }
     }
@@ -312,13 +318,18 @@ impl Form {
             {
                 errors.insert(
                     at("show_when"),
-                    "Choose an answer from an earlier choice or checkbox question.".into(),
+                    "Choose an earlier question and the answer that shows this one.".into(),
                 );
             }
             if let Some(rule) = &field.show_when
                 && rule.inline == Some(true)
                 && (field.kind != FieldType::Text
-                    || !matches!(rule.value, VisibilityValue::OptionId(_)))
+                    || !earlier.get(rule.field_id.as_str()).is_some_and(|source| {
+                        matches!(
+                            source.kind,
+                            FieldType::SingleChoice | FieldType::MultiChoice
+                        )
+                    }))
             {
                 errors.insert(
                     at("show_when.inline"),
@@ -951,6 +962,34 @@ mod tests {
         assert_eq!(
             form.submission_answers(&travelling),
             answers(json!({"travel": true, "transport": ["train"]}))
+        );
+    }
+
+    #[test]
+    fn short_text_answers_can_show_later_questions() {
+        let rules = |value: Value, inline: bool| {
+            rows(json!([
+                [{"id": "school", "label": "School", "type": "text", "required": true}],
+                [{"id": "college", "label": "College", "type": "text", "required": true,
+                    "show_when": {"field_id": "school", "value": value, "inline": inline}}]
+            ]))
+        };
+        assert!(Form::parse(&rules(json!(" "), false)).is_err());
+        assert!(Form::parse(&rules(json!("Carnegie\nMellon"), false)).is_err());
+        assert!(Form::parse(&rules(json!(true), false)).is_err());
+        let errors = Form::parse(&rules(json!("Carnegie Mellon University"), true))
+            .err()
+            .unwrap_or_default();
+        assert_eq!(keys(errors), ["sections[0].rows[1][0].show_when.inline"]);
+
+        let form = Form::parse(&rules(json!("Carnegie Mellon University"), false))
+            .unwrap_or_else(|errors| panic!("{errors:?}"));
+        let typed = answers(json!({"school": "  carnegie mellon university "}));
+        assert_eq!(keys(form.check(&typed, &Map::new(), true)), ["college"]);
+        let elsewhere = answers(json!({"school": "University of Pittsburgh", "college": "SCS"}));
+        assert_eq!(
+            form.submission_answers(&elsewhere),
+            answers(json!({"school": "University of Pittsburgh"}))
         );
     }
 

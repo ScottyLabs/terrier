@@ -25,7 +25,9 @@ export function hiddenFields(form: Form, answers: Answers) {
           ? (answer === true) === rule.value
           : Array.isArray(answer)
             ? answer.includes(rule.value)
-            : answer === rule.value;
+            : typeof answer === "string" &&
+              // Short text rules ignore case and surrounding spaces, as the server does
+              answer.trim().toLowerCase() === rule.value.trim().toLowerCase();
 
       if (hidden.has(rule.field_id) || !matches) hidden.add(field.id);
     }

@@ -391,6 +391,16 @@
             delete field.max_characters;
         }
 
+        // Rules on this question's options keep working after it becomes short text, matching the option's text
+        if (type === "text") {
+            for (const dependent of questionOrder) {
+                const rule = dependent.show_when;
+                if (rule?.field_id !== field.id || typeof rule.value !== "string") continue;
+                rule.value = field.options?.find((option) => option.id === rule.value)?.label ?? rule.value;
+                delete rule.inline;
+            }
+        }
+
         if (isChoiceType(type)) {
             if (field.options === undefined) {
                 field.options = [];
@@ -483,7 +493,8 @@
 
     function visibilitySources(field: Field) {
         const index = questionOrder.findIndex((candidate) => candidate.id === field.id);
-        return questionOrder.slice(0, index).filter((source) => visibilityChoices(source).length > 0);
+        return questionOrder.slice(0, index).filter((source) =>
+            source.type === "text" || visibilityChoices(source).length > 0);
     }
 
     function setVisibilitySource(field: Field, sourceId: string) {
@@ -918,23 +929,32 @@
             </label>
             {#if field.show_when && source}
                 {@const rule = field.show_when}
-                <label>
-                    {source.type === "multi_choice" ? "Includes answer" : "Answer is"}
-                    <select value={rule.value} onchange={(event) => {
-                        const choice = visibilityChoices(source).find(
-                            ({ value }) => String(value) === event.currentTarget.value,
-                        );
-                        if (choice) rule.value = choice.value;
-                    }}>
-                        {#if !visibilityChoices(source).some(({ value }) => value === rule.value)}
-                            <option value={rule.value} disabled>Choose an answer</option>
-                        {/if}
-                        {#each visibilityChoices(source) as choice (choice.value)}
-                            <option value={choice.value}>{choice.label}</option>
-                        {/each}
-                    </select>
-                </label>
-                {#if field.type === "text" && typeof rule.value === "string" && rule.value &&
+                {#if source.type === "text"}
+                    <label>
+                        Answer is
+                        <input type="text" maxlength="255" placeholder="Carnegie Mellon University"
+                            value={typeof rule.value === "string" ? rule.value : ""}
+                            oninput={(event) => (rule.value = event.currentTarget.value)} />
+                    </label>
+                {:else}
+                    <label>
+                        {source.type === "multi_choice" ? "Includes answer" : "Answer is"}
+                        <select value={rule.value} onchange={(event) => {
+                            const choice = visibilityChoices(source).find(
+                                ({ value }) => String(value) === event.currentTarget.value,
+                            );
+                            if (choice) rule.value = choice.value;
+                        }}>
+                            {#if !visibilityChoices(source).some(({ value }) => value === rule.value)}
+                                <option value={rule.value} disabled>Choose an answer</option>
+                            {/if}
+                            {#each visibilityChoices(source) as choice (choice.value)}
+                                <option value={choice.value}>{choice.label}</option>
+                            {/each}
+                        </select>
+                    </label>
+                {/if}
+                {#if field.type === "text" && isChoiceType(source.type) && typeof rule.value === "string" && rule.value &&
                     section.rows.some((row) => row.some((candidate) => candidate.id === source.id))}
                     <label>
                         <input type="checkbox" checked={rule.inline ?? false} onchange={(event) => {
