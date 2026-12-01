@@ -117,6 +117,13 @@
   }
 </script>
 
+{#snippet icon(path: string)}
+  <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none"
+    stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+    <path d={path} />
+  </svg>
+{/snippet}
+
 <div class="rich-editor">
   <div class="formatting">
     {#if !markdown}
@@ -128,17 +135,17 @@
           <option value="2">Heading 2</option>
           <option value="3">Heading 3</option>
         </select>
-        <button type="button" class="bold" aria-pressed={toolbarState.bold} onclick={() => editor?.chain().focus().toggleBold().run()}>Bold</button>
-        <button type="button" class="italic" aria-pressed={toolbarState.italic} onclick={() => editor?.chain().focus().toggleItalic().run()}>Italic</button>
-        <button type="button" aria-pressed={toolbarState.strike} onclick={() => editor?.chain().focus().toggleStrike().run()}>Strike</button>
-        <button type="button" aria-pressed={toolbarState.quote} onclick={() => editor?.chain().focus().toggleBlockquote().run()}>Quote</button>
-        <button type="button" aria-pressed={toolbarState.bullets} onclick={() => editor?.chain().focus().toggleBulletList().run()}>Bullets</button>
-        <button type="button" aria-pressed={toolbarState.numbered} onclick={() => editor?.chain().focus().toggleOrderedList().run()}>Numbered list</button>
-        <button type="button" aria-expanded={showLink} onclick={editLink}>Link</button>
-        <button type="button" aria-pressed={toolbarState.code} onclick={() => editor?.chain().focus().toggleCode().run()}>Code</button>
-        <button type="button" aria-pressed={toolbarState.codeBlock} onclick={() => editor?.chain().focus().toggleCodeBlock().run()}>Code block</button>
-        <button type="button" disabled={!toolbarState.undo} onclick={() => editor?.chain().focus().undo().run()}>Undo</button>
-        <button type="button" disabled={!toolbarState.redo} onclick={() => editor?.chain().focus().redo().run()}>Redo</button>
+        <button type="button" aria-label="Bold" title="Bold" aria-pressed={toolbarState.bold} onclick={() => editor?.chain().focus().toggleBold().run()}>{@render icon("M6 12h8a3.5 3.5 0 0 1 0 7H6V5h7a3.5 3.5 0 0 1 0 7")}</button>
+        <button type="button" aria-label="Italic" title="Italic" aria-pressed={toolbarState.italic} onclick={() => editor?.chain().focus().toggleItalic().run()}>{@render icon("M19 5h-9m4 14H5M15 5 9 19")}</button>
+        <button type="button" aria-label="Strikethrough" title="Strikethrough" aria-pressed={toolbarState.strike} onclick={() => editor?.chain().focus().toggleStrike().run()}>{@render icon("M3 12h18M7 8a5 4 0 0 1 10-1m-9 9a5 4 0 0 0 9 0m-7-5 5 2")}</button>
+        <button type="button" aria-label="Block quote" title="Block quote" aria-pressed={toolbarState.quote} onclick={() => editor?.chain().focus().toggleBlockquote().run()}>{@render icon("M3 21c3 0 7-3 7-8V5H3v8h5m6 8c3 0 7-3 7-8V5h-7v8h5")}</button>
+        <button type="button" aria-label="Bulleted list" title="Bulleted list" aria-pressed={toolbarState.bullets} onclick={() => editor?.chain().focus().toggleBulletList().run()}>{@render icon("M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01")}</button>
+        <button type="button" aria-label="Numbered list" title="Numbered list" aria-pressed={toolbarState.numbered} onclick={() => editor?.chain().focus().toggleOrderedList().run()}>{@render icon("M10 6h11m-11 6h11m-11 6h11M4 4h1v4M3 8h4m-4 4a2 2 0 1 1 3 2l-3 3h4")}</button>
+        <button type="button" aria-label="Link" title="Link" aria-expanded={showLink} onclick={editLink}>{@render icon("M10 13a4 4 0 0 0 6 .5l4-4a4 4 0 0 0-5.5-5.8l-2.2 2.2m1.7 5.1a4 4 0 0 0-6-.5l-4 4a4 4 0 0 0 5.5 5.8l2.2-2.2")}</button>
+        <button type="button" aria-label="Inline code" title="Inline code" aria-pressed={toolbarState.code} onclick={() => editor?.chain().focus().toggleCode().run()}>{@render icon("m8 6-6 6 6 6m8-12 6 6-6 6m-2-15-4 18")}</button>
+        <button type="button" aria-label="Code block" title="Code block" aria-pressed={toolbarState.codeBlock} onclick={() => editor?.chain().focus().toggleCodeBlock().run()}>{@render icon("M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Zm4 6-3 3 3 3m6-6 3 3-3 3")}</button>
+        <button type="button" aria-label="Undo" title="Undo" disabled={!toolbarState.undo} onclick={() => editor?.chain().focus().undo().run()}>{@render icon("m9 14-5-5 5-5M4 9h10a6 6 0 0 1 6 6v3")}</button>
+        <button type="button" aria-label="Redo" title="Redo" disabled={!toolbarState.redo} onclick={() => editor?.chain().focus().redo().run()}>{@render icon("m15 14 5-5-5-5m5 5H10a6 6 0 0 0-6 6v3")}</button>
       </div>
     {/if}
     <div class="modes" role="group" aria-label="{label} editor mode">
@@ -231,8 +238,26 @@
     background: var(--accent-soft);
   }
 
-  .bold { font-weight: 700; }
-  .italic { font-style: italic; }
+  .tools {
+    gap: .125rem;
+  }
+
+  .formatting .tools button {
+    display: grid;
+    place-items: center;
+    width: 2rem;
+    height: 2rem;
+    padding: 0;
+    border-radius: .375rem;
+  }
+
+  .formatting button:hover:not(:disabled) {
+    background: var(--accent-soft);
+  }
+
+  .modes {
+    gap: .125rem;
+  }
 
   .link-entry label {
     flex: 1 1 12rem;

@@ -29,6 +29,10 @@
   let selected = $state<CountryCode | "">("");
   const parsed = $derived(parsePhoneNumberFromString(text));
   const country = $derived(parsed?.country ?? selected);
+  const prefix = $derived(country ? `+${getCountryCallingCode(country)}` : "");
+  const nationalText = $derived(!readonly && prefix && text.startsWith(prefix)
+    ? text.slice(prefix.length).trimStart()
+    : text);
 
   function changeCountry(next: CountryCode | "") {
     const previous = country ? `+${getCountryCallingCode(country)}` : "";
@@ -50,22 +54,27 @@
 
 <div class="phone">
   {#if !readonly}
-    <select aria-label="Phone country code" value={country}
-      onchange={(event) => changeCountry(event.currentTarget.value as CountryCode | "")}>
-      <option value="">Country code</option>
-      {#each countries as { country: option, name, code } (option)}
-        <option value={option}>{name} (+{code})</option>
-      {/each}
-    </select>
+    <div class="country">
+      <span aria-hidden="true">{prefix || "Code"}</span>
+      <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <path d="m6 9 6 6 6-6" />
+      </svg>
+      <select aria-label="Phone country code" bind:value={() => country, changeCountry}>
+        <option value="">Country code</option>
+        {#each countries as { country: option, name, code } (option)}
+          <option value={option}>{name} (+{code})</option>
+        {/each}
+      </select>
+    </div>
   {/if}
   <input
     {id}
     type="tel"
-    autocomplete="tel"
+    autocomplete={prefix && !readonly ? "tel-national" : "tel"}
     aria-labelledby={labelId}
     aria-invalid={Boolean(errorId)}
     aria-describedby={errorId}
-    value={text}
+    value={nationalText}
     {readonly}
     {onblur}
     oninput={(event) => edit(event.currentTarget.value)}
@@ -75,15 +84,50 @@
 <style>
   .phone {
     display: flex;
-    flex-wrap: wrap;
-    gap: .5rem;
+    align-items: stretch;
+    min-width: 0;
+    margin-top: .25rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--surface);
   }
 
-  select, input {
-    max-width: 100%;
+  .country {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: .35rem;
+    padding-inline: .75rem;
+    border-inline-end: 1px solid var(--border);
+    border-radius: var(--radius) 0 0 var(--radius);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
   }
 
-  input {
+  .country select {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    opacity: 0;
+    cursor: pointer;
+  }
+
+  .phone input {
     flex: 1;
+    min-width: 0;
+    margin: 0;
+    border: 0;
+    background: transparent;
+  }
+
+  .country:has(select:focus-visible) {
+    outline: 2px solid var(--focus);
+    outline-offset: -2px;
+  }
+
+  .phone input:focus-visible {
+    outline-offset: -2px;
   }
 </style>
