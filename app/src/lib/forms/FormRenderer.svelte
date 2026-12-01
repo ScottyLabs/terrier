@@ -164,7 +164,6 @@
     grid-column: 1 / -1;
     margin: .25rem 0;
     padding: .75rem 1rem;
-    border-inline-start: 2px solid var(--accent);
     border-radius: var(--radius);
     background: var(--accent-soft);
     color: var(--text);

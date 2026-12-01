@@ -82,7 +82,7 @@
   }
   blockquote {
     padding-inline-start: .75rem;
-    border-inline-start: 2px solid var(--border);
+    color: var(--text-muted);
   }
 
   pre {
