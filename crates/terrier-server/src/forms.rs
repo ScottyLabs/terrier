@@ -107,6 +107,17 @@ pub struct LinkRules {
     pub https_required: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hostname: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub hostnames: Vec<String>,
+}
+
+impl LinkRules {
+    fn allowed_hosts(&self) -> impl Iterator<Item = &str> {
+        self.hostname
+            .iter()
+            .chain(&self.hostnames)
+            .map(|host| host.trim())
+    }
 }
 
 #[derive(Clone, Deserialize, Serialize, ToSchema)]
@@ -380,9 +391,9 @@ impl Form {
                         "Link rules require a URL question.".into(),
                     );
                 }
-                if let Some(hostname) = &rules.hostname
-                    && !matches!(url::Host::parse(hostname), Ok(url::Host::Domain(domain)) if domain.eq_ignore_ascii_case(hostname) && hostname.contains('.') && !hostname.ends_with('.'))
-                {
+                if rules.allowed_hosts().any(|hostname| {
+                    !matches!(url::Host::parse(hostname), Ok(url::Host::Domain(domain)) if domain.eq_ignore_ascii_case(hostname) && hostname.contains('.') && !hostname.ends_with('.'))
+                }) {
                     errors.insert(
                         at("link_rules.hostname"),
                         "Enter a domain such as github.com.".into(),
@@ -562,12 +573,18 @@ impl Field {
             if rules.https_required && link.scheme() != "https" {
                 return Err("Enter a link starting with https://.".into());
             }
-            if let Some(hostname) = &rules.hostname
-                && !link
-                    .host_str()
-                    .is_some_and(|host| site(host) == site(hostname))
+            if rules.allowed_hosts().next().is_some()
+                && !link.host_str().is_some_and(|host| {
+                    let host = site(host);
+                    rules.allowed_hosts().any(|allowed| site(allowed) == host)
+                })
             {
-                return Err(format!("Enter a link on {}.", site(hostname)));
+                let allowed = rules
+                    .allowed_hosts()
+                    .map(site)
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                return Err(format!("Enter a link on {allowed}."));
             }
         }
         self.check_type(answer, submit).map_err(str::to_owned)
@@ -769,6 +786,23 @@ mod tests {
         );
         assert_eq!(errors["site"], "Enter a link on github.com.");
         assert_eq!(errors["essay"], "Use at most 10 characters.");
+    }
+
+    #[test]
+    fn accepts_any_configured_link_domain() {
+        let form = Form::parse(&rows(json!([[
+            {"id":"profile","label":"Code profile","type":"url","required":false,
+             "link_rules":{"https_required":true,"hostnames":["github.com"," GitLab.com "]}}
+        ]])))
+        .unwrap();
+        let check = |url: &str| form.check(&answers(json!({"profile":url})), &Map::new(), true);
+        assert!(check("https://github.com/octocat").is_empty());
+        assert!(check("https://www.gitlab.com/example").is_empty());
+        assert_eq!(
+            check("https://gitlab.com.example.org")["profile"],
+            "Enter a link on github.com, gitlab.com."
+        );
+        assert!(!check("http://gitlab.com/example").is_empty());
     }
 
     fn form() -> Form {

@@ -109,7 +109,7 @@ To deactivate the hackathon, send `{"version": 1, "is_active": false}` with the 
 | `phone` | A valid international phone number including its country code |
 | `date` | A calendar date in `YYYY-MM-DD` format |
 | `location` | A city or region. Configure `location.suggestions` for autocomplete and `location.multiple` to collect a list. |
-| `url` | A link starting with `http://` or `https://`. Optional `link_rules` accepts `https_required` and an exact `hostname`. |
+| `url` | A link starting with `http://` or `https://`. Optional `link_rules` accepts `https_required` and a `hostnames` list. In the form editor, separate domains with commas. Existing `hostname` rules still work. |
 | `number` | Any number, including decimals |
 | `integer` | A whole number |
 | `single_choice` | One option `id` |

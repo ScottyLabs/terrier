@@ -1,6 +1,7 @@
 <!-- should use same imported types later -->
 <script lang="ts">
     import { onDestroy, tick } from "svelte";
+    import { allowedLinkHosts } from "$lib/forms/validation";
     import RichTextEditor from "./RichTextEditor.svelte";
     import { plainPrompt } from "$lib/forms/formatted-text";
     import { identityChoices, identityLabels, isDisplayContent } from "$lib/forms/form";
@@ -450,10 +451,10 @@
         }]);
     }
 
-    function setLinkRules(field: Field, httpsRequired: boolean, hostname: string) {
-        const domain = hostname.trim().toLowerCase();
-        if (httpsRequired || domain) {
-            field.link_rules = { https_required: httpsRequired, hostname: domain || undefined };
+    function setLinkRules(field: Field, httpsRequired: boolean, domains: string) {
+        const hostnames = [...new Set(domains.split(",").map((domain) => domain.trim().toLowerCase()).filter(Boolean))];
+        if (httpsRequired || hostnames.length) {
+            field.link_rules = { https_required: httpsRequired, hostnames };
         } else {
             delete field.link_rules;
         }
@@ -775,12 +776,12 @@
                         {:else if field.type === "url"}
                             <label>
                                 <input type="checkbox" checked={field.link_rules?.https_required ?? false}
-                                    onchange={(event) => setLinkRules(field, event.currentTarget.checked, field.link_rules?.hostname ?? "")} />
+                                    onchange={(event) => setLinkRules(field, event.currentTarget.checked, allowedLinkHosts(field.link_rules).join(", "))} />
                                 Require HTTPS
                             </label>
                             <label>
-                                Allowed domain
-                                <input type="text" placeholder="github.com" value={field.link_rules?.hostname ?? ""}
+                                Allowed domains (comma-separated)
+                                <input type="text" placeholder="github.com, gitlab.com" value={allowedLinkHosts(field.link_rules).join(", ")}
                                     onchange={(event) => setLinkRules(field, field.link_rules?.https_required ?? false, event.currentTarget.value)} />
                             </label>
                         {/if}

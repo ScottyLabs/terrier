@@ -7,6 +7,12 @@ export function wordCount(text: string) {
 
 const site = (host: string) => host.toLowerCase().replace(/^www\./u, "");
 
+export function allowedLinkHosts(rules: Field["link_rules"]) {
+  return [rules?.hostname ?? "", ...(rules?.hostnames ?? [])]
+    .map((host) => host.trim())
+    .filter(Boolean);
+}
+
 export function textAnswerError(field: Field, text: string): string | undefined {
   if (!text.trim()) return undefined;
 
@@ -34,9 +40,9 @@ export function textAnswerError(field: Field, text: string): string | undefined 
     if (field.link_rules?.https_required === true && link.protocol !== "https:") {
       return "Enter a link starting with https://.";
     }
-    const hostname = field.link_rules?.hostname ?? "";
-    if (hostname && site(hostname) !== site(link.hostname)) {
-      return `Enter a link on ${site(hostname)}.`;
+    const allowed = allowedLinkHosts(field.link_rules).map((host) => site(host));
+    if (allowed.length > 0 && !allowed.includes(site(link.hostname))) {
+      return `Enter a link on ${allowed.join(", ")}.`;
     }
   }
 

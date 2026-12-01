@@ -1,3 +1,4 @@
+import { allowedLinkHosts } from "$lib/forms/validation";
 import { formFields, isDisplayContent } from "$lib/forms/form";
 import type { Field, FileRules, Form, Section } from "$lib/forms/types";
 
@@ -241,12 +242,9 @@ function validateFieldRules(field: Field) {
       errors.push({ fieldId: field.id, message: `Use a ${unit} limit from 1 to 10,000.` });
     }
   }
-  const hostname = field.link_rules?.hostname ?? "";
-  if (
-    hostname &&
-    !/^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/iu.test(hostname)
-  ) {
-    errors.push({ fieldId: field.id, message: "Enter a domain such as github.com." });
+  const domain = /^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/iu;
+  if (allowedLinkHosts(field.link_rules).some((host) => !domain.test(host))) {
+    errors.push({ fieldId: field.id, message: "Enter domains such as github.com, gitlab.com." });
   }
   return errors;
 }

@@ -423,6 +423,7 @@ export interface components {
     IdentityField: "given_name" | "family_name" | "email" | "school";
     LinkRules: {
       hostname?: string | null;
+      hostnames?: string[];
       https_required?: boolean;
     };
     LocationRules: {
