@@ -279,9 +279,7 @@ export function validateForm(form: Form, fileFields: FileFields) {
       });
     }
 
-    errors.push(...validateFieldRules(field));
-
-    errors.push(...validateVisibility(field, earlier));
+    errors.push(...validateFieldRules(field), ...validateVisibility(field, earlier));
     earlier.set(field.id, field);
 
     errors.push(...validateOptions(field), ...validateFileField(field, fileFields));

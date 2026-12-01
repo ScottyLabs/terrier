@@ -5,8 +5,8 @@ export function wordCount(text: string) {
   return text.match(/[^\p{White_Space}]+/gu)?.length ?? 0;
 }
 
-export function textAnswerError(field: Field, text: string) {
-  if (!text.trim()) return;
+export function textAnswerError(field: Field, text: string): string | undefined {
+  if (!text.trim()) return undefined;
 
   if (field.type === "long_text") {
     if (typeof field.max_words === "number" && wordCount(text) > field.max_words) {
@@ -38,5 +38,5 @@ export function textAnswerError(field: Field, text: string) {
     }
   }
 
-  return;
+  return undefined;
 }
