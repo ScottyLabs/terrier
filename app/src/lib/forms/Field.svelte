@@ -270,7 +270,7 @@
           </div>
           {#if uploading}<span class="visually-hidden" role="status">Uploading file</span>{/if}
         {:else if !text}
-          <p class="file-hint">File upload is unavailable here.</p>
+          <p class="file-hint">{readonly ? "No file attached." : "File upload is unavailable here."}</p>
         {/if}
       </div>
     {:else}

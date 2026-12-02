@@ -4,8 +4,11 @@
   import type { components } from "$lib/api/schema";
   import FormRenderer from "$lib/forms/FormRenderer.svelte";
   import type { AttachedFile } from "$lib/forms/types";
+  import type { PageProps } from "./$types";
 
   type Application = components["schemas"]["ApplicationDetail"];
+
+  let { data }: PageProps = $props();
 
   let application = $state<Application | null>(null);
   let failure = $state<string | null>(null);
@@ -65,6 +68,9 @@
   // A changed accept or reject needs a reason; the first decision doesn't.
   const reversing = $derived(application?.status === "accepted" || application?.status === "rejected");
   const locked = $derived(application?.attendance_status === "confirmed");
+  // The server refuses new acceptances once a fixed confirmation date has passed.
+  const fixedDeadline = $derived(data.hackathon.settings.confirmation_deadline);
+  const acceptClosed = $derived(fixedDeadline != null && new Date(fixedDeadline).getTime() <= Date.now());
 
   let toast = $state<{ text: string; kind: "success" | "error" } | null>(null);
   let toastTimer: ReturnType<typeof setTimeout> | undefined;
@@ -168,13 +174,20 @@
         <textarea id="reason" bind:value={reason} maxlength="1000"></textarea>
       {/if}
       {#if reasonError}<p role="alert">{reasonError}</p>{/if}
+      {#if acceptClosed && application.status !== "accepted"}
+        <p id="accept-closed" class="hint">
+          The confirmation deadline, {formatTime(fixedDeadline ?? "")}, has passed, so applicants can't be accepted.
+          Change it in Settings to accept more.
+        </p>
+      {/if}
       <div class="buttons">
         {#each decisions as decision (decision.status)}
           {#if decision.status !== application.status}
             <button
               type="button"
               class:secondary={decision.status !== "accepted"}
-              disabled={deciding}
+              disabled={deciding || (decision.status === "accepted" && acceptClosed)}
+              aria-describedby={decision.status === "accepted" && acceptClosed ? "accept-closed" : undefined}
               onclick={() => decide(decision.status, decision.done)}
             >
               {decision.label}
@@ -242,6 +255,10 @@
 
   .decision {
     margin: 0 0 2rem;
+  }
+
+  .hint {
+    color: var(--text-muted);
   }
 
   .buttons {
