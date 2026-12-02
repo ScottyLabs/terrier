@@ -24,6 +24,12 @@ Use `src/lib/api/client.ts` for typed, same-origin API requests. Its types come 
 
 Read `data` for successful responses and handle `error` for rejected requests. The client adds the `x-csrf-token` from `/api/auth/status` to every request that changes data; requests sent with `fetch` directly, such as multipart file uploads, must send it themselves. `loadSession` in `src/lib/auth.ts` returns the signed-in user and CSRF token, or `null`; `loginUrl` links to sign-in and returns to the current page.
 
+## Route errors
+
+`src/routes/+error.svelte` is the shared error page for SvelteKit routes. It uses Terrier's theme, adapts to narrow screens, and shows the status code, a heading, and a home link. Server errors also offer **Try again**.
+
+When a route cannot load, use SvelteKit's `error(status, { message, detail })`. The page uses `message` as the heading and shows `detail` below it when supplied. Use a short heading and give the user a next step when one is available. Keep internal diagnostics out of both fields. Show errors users can fix in an open form next to the relevant inputs so they can keep editing.
+
 ## Application forms
 
 `src/lib/forms/FormRenderer.svelte` renders a hackathon's [application form](hackathon-setup.md#application-form-format) from props alone, so the apply page and a setup preview share it:

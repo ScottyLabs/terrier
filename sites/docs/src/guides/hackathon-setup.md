@@ -47,6 +47,8 @@ On 201, save the returned slug and version. On 409, pick a different slug.
 
 Types are checked against file contents, so list only types that have a recognizable format, such as `application/pdf` or `image/png`. Plain text and similar formats need `*/*`.
 
+The organizer screens require organizer access for the selected hackathon, including the standalone form preview. The new-hackathon screen requires an instance admin account. Signed-in users without the required access see the shared [Access denied page](frontend.md#route-errors).
+
 ## Read or change settings
 
 Anyone can read an active hackathon at `GET /api/hackathons/{slug}`. Use its `settings` to populate the editor. To save, send `PATCH /api/hackathons/{slug}` with the latest `version`, the full edited `settings` object, and the `x-csrf-token` header.

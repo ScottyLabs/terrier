@@ -1,18 +1,11 @@
-import { error } from "@sveltejs/kit";
-import { api } from "$lib/api/client";
+import { loadOrganizerHackathon, requireOrganizer } from "$lib/organizer-access";
 import type { PageLoad } from "./$types";
 
-// `+page@.svelte` skips the organizer layouts, including [slug]/+layout.ts,
-// so repeat its options: slugs come from the database and can't be prerendered.
+// The preview skips the organizer layout and checks access independently.
 export const prerender = false;
 export const ssr = false;
 
-export const load: PageLoad = async ({ params }) => {
-  const { data, response } = await api.GET("/api/hackathons/{slug}", {
-    params: { path: { slug: params.slug } },
-  });
-
-  if (!data) error(response.status, "Hackathon not found");
-
-  return { hackathon: data };
+export const load: PageLoad = async ({ params, url }) => {
+  await requireOrganizer(url, params.slug);
+  return loadOrganizerHackathon(params.slug);
 };

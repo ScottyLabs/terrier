@@ -9,7 +9,7 @@ use crate::{
     audited,
     auth::{
         current_user::CurrentUser,
-        policy::{Auth, ManageOrganizers},
+        policy::{Auth, InstanceAdmin, ListApplications, ManageOrganizers},
     },
     entities::{
         hackathon, organizer,
@@ -22,7 +22,7 @@ use axum::{
     Json, Router,
     extract::{Path, rejection::JsonRejection},
     http::StatusCode,
-    routing::{patch, post},
+    routing::{get, patch, post},
 };
 use utoipa::OpenApi;
 use uuid::Uuid;
@@ -63,16 +63,35 @@ struct UpdateOrganizer {
 }
 
 #[derive(OpenApi)]
-#[openapi(paths(create_organizer, update_organizer))]
+#[openapi(paths(create_organizer, update_organizer, instance_access, hackathon_access))]
 pub struct OrganizerApiDoc;
 
 pub fn routes() -> Router<AppState> {
     Router::new()
+        .route("/organizer-access", get(instance_access))
+        .route("/hackathons/{slug}/organizer-access", get(hackathon_access))
         .route("/hackathons/{slug}/organizers", post(create_organizer))
         .route(
             "/hackathons/{slug}/organizers/{user_id}",
             patch(update_organizer),
         )
+}
+
+#[utoipa::path(get, path = "/api/organizer-access",
+    responses((status = 204), (status = 401, body = crate::error::ErrorResponse),
+        (status = 403, body = crate::error::ErrorResponse)))]
+async fn instance_access(_auth: Auth<InstanceAdmin>) -> StatusCode {
+    StatusCode::NO_CONTENT
+}
+
+#[utoipa::path(get, path = "/api/hackathons/{slug}/organizer-access",
+    params(("slug" = String, Path)),
+    responses((status = 204), (status = 401, body = crate::error::ErrorResponse),
+        (status = 403, body = crate::error::ErrorResponse),
+        (status = 404, body = crate::error::ErrorResponse),
+        (status = 500, body = crate::error::ErrorResponse)))]
+async fn hackathon_access(_auth: Auth<ListApplications>) -> StatusCode {
+    StatusCode::NO_CONTENT
 }
 
 #[utoipa::path(

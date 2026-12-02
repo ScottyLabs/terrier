@@ -65,6 +65,45 @@ async fn admin_can_create_configure_and_deactivate_a_hackathon() -> anyhow::Resu
             .is_some()
     );
 
+    let organizer_access = format!("{resource}/organizer-access");
+    for (path, session, expected) in [
+        ("/api/organizer-access", None, StatusCode::UNAUTHORIZED),
+        (
+            "/api/organizer-access",
+            Some(&member),
+            StatusCode::FORBIDDEN,
+        ),
+        (
+            "/api/organizer-access",
+            Some(&admin),
+            StatusCode::NO_CONTENT,
+        ),
+        (organizer_access.as_str(), None, StatusCode::UNAUTHORIZED),
+        (
+            organizer_access.as_str(),
+            Some(&member),
+            StatusCode::FORBIDDEN,
+        ),
+        (
+            organizer_access.as_str(),
+            Some(&admin),
+            StatusCode::NO_CONTENT,
+        ),
+        (
+            "/api/hackathons/missing/organizer-access",
+            Some(&admin),
+            StatusCode::NOT_FOUND,
+        ),
+    ] {
+        let request = Request::get(path);
+        let request = match session {
+            Some(session) => session.authorize(request),
+            None => request,
+        };
+        let response = app.send(request.body(Body::empty())?).await?;
+        assert_eq!(response.status(), expected, "{path}");
+    }
+
     let response = app
         .send(Request::get(resource).body(Body::empty())?)
         .await?;
