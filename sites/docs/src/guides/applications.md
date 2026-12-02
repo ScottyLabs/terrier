@@ -140,7 +140,7 @@ const { data, error, response } = await api.PATCH("/api/hackathons/{slug}/applic
 {"fields": ["school", "shirt"], "status": "accepted"}
 ```
 
-The CSV always starts with name, email and status. `fields` adds answers to questions on the current form, in the order given; file questions can't be exported. `status` optionally limits the rows. Choice answers show option labels, and checkboxes show Yes or No. Cells that a spreadsheet would treat as a formula start with `'`. Unknown or file questions and unknown statuses return 422.
+The CSV always starts with name, email and status. `fields` adds answers to questions on the current form, in the order given; file questions can't be exported. `status` optionally limits the rows. Choice answers show option labels as they read when the applicant submitted, and checkboxes show Yes or No. Cells that a spreadsheet would treat as a formula start with `'`. Unknown or file questions and unknown statuses return 422.
 
 ## Browse the participant directory
 

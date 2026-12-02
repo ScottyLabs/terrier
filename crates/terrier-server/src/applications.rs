@@ -280,16 +280,7 @@ async fn read_application(
             .one(&state.db)
             .await?
             .flatten();
-        let schema = snapshot
-            .as_ref()
-            .and_then(|snapshot| snapshot.get("form_schema"))
-            .with_context(|| format!("submission audit event {id} is missing its form schema"))
-            .map_err(ApiError::Internal)?;
-        Some(
-            serde_json::from_value(schema.clone())
-                .with_context(|| format!("submission audit event {id} has an invalid form schema"))
-                .map_err(ApiError::Internal)?,
-        )
+        Some(submitted_form(id, snapshot)?)
     } else {
         None
     };
@@ -298,6 +289,18 @@ async fn read_application(
         application: Application::view(model, &applicant, target.access)?,
         submitted_form_schema,
     }))
+}
+
+/// The form an application was submitted with, from its submission audit event's `after_data`.
+pub(crate) fn submitted_form(audit_id: Uuid, after_data: Option<Value>) -> Result<Form, ApiError> {
+    let schema = after_data
+        .as_ref()
+        .and_then(|snapshot| snapshot.get("form_schema"))
+        .with_context(|| format!("submission audit event {audit_id} is missing its form schema"))
+        .map_err(ApiError::Internal)?;
+    serde_json::from_value(schema.clone())
+        .with_context(|| format!("submission audit event {audit_id} has an invalid form schema"))
+        .map_err(ApiError::Internal)
 }
 
 #[utoipa::path(put, path = "/api/hackathons/{slug}/applications/{user_id}", tag = "applications",

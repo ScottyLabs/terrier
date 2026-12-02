@@ -1352,34 +1352,41 @@ async fn managers_export_submitted_applications_as_csv() -> anyhow::Result<()> {
     let id = hackathon(&app, "export", "1 day").await?;
     organizer(&app, id, manager.user_id, "'application_management'").await?;
     organizer(&app, id, staff.user_id, "").await?;
-    set_form(
-        &app,
-        id,
+    let form = |size: &str| {
         json!({"sections": [{"title": "About you", "rows": [
             [{"id": "school", "label": "School", "type": "text", "required": false}],
+            [{"id": "size", "label": "Size", "type": "dropdown", "required": false,
+              "options": [{"id": "l", "label": size}]}],
             [{"id": "resume", "label": "Resume", "type": "file", "required": false}]
-        ]}]}),
-    )
-    .await?;
+        ]}]})
+    };
+    set_form(&app, id, form("Large")).await?;
     let path = format!("/api/hackathons/export/applications/{}", hacker.user_id);
     let (status, _) = put(
         &app,
         &hacker,
         &path,
-        json!({"data": {"school": "=CMU"}, "submit": true}),
+        json!({"data": {"school": "=CMU", "size": "l"}, "submit": true}),
     )
     .await?;
     assert_eq!(status, StatusCode::OK);
+    set_form(&app, id, form("Extra large")).await?;
     let path = format!("/api/hackathons/export/applications/{}", drafter.user_id);
     let (status, _) = put(&app, &drafter, &path, json!({"data": {"school": "Pitt"}})).await?;
     assert_eq!(status, StatusCode::OK);
 
-    let (status, csv) = export(&app, &manager, "export", json!({"fields": ["school"]})).await?;
+    let (status, csv) = export(
+        &app,
+        &manager,
+        "export",
+        json!({"fields": ["school", "size"]}),
+    )
+    .await?;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(
         csv,
-        "\u{feff}\"Name\",\"Email\",\"Status\",\"School\"\r\n\
-         \"hacker\",\"hacker@example.com\",\"pending\",\"'=CMU\"\r\n"
+        "\u{feff}\"Name\",\"Email\",\"Status\",\"School\",\"Size\"\r\n\
+         \"hacker\",\"hacker@example.com\",\"pending\",\"'=CMU\",\"Large\"\r\n"
     );
     let (_, csv) = export(&app, &manager, "export", json!({"status": "accepted"})).await?;
     assert_eq!(csv, "\u{feff}\"Name\",\"Email\",\"Status\"\r\n");

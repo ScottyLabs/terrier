@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 use axum::{
     Json, Router,
@@ -7,16 +7,19 @@ use axum::{
     response::IntoResponse,
     routing::post,
 };
-use sea_orm::{ActiveEnum, ColumnTrait, ConnectionTrait, QueryFilter, QueryOrder};
+use sea_orm::{
+    ActiveEnum, ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect,
+};
 use serde::Deserialize;
 use serde_json::Value;
 use utoipa::{OpenApi, ToSchema};
+use uuid::Uuid;
 
 use crate::{
-    applications::{applications_in, statement, with_applicant},
+    applications::{applications_in, statement, submitted_form, with_applicant},
     audit::{Audit, Scope},
     auth::policy::{ApplicationAccess, Auth, ExportApplications},
-    entities::{application, sea_orm_active_enums as db_enum},
+    entities::{application, audit_event, sea_orm_active_enums as db_enum},
     error::ApiError,
     forms::{Field, FieldType, Form},
     state::AppState,
@@ -112,7 +115,7 @@ async fn export_applications(
             .collect::<String>()
     );
     let hackathon_id = hackathon.id;
-    let rows = audit
+    let (rows, forms) = audit
         .write(Scope::Hackathon(hackathon_id), Some(&reason), |db| {
             Box::pin(async move {
                 db.execute_raw(statement(
@@ -126,11 +129,26 @@ async fn export_applications(
                 if let Some(status) = status {
                     query = query.filter(application::Column::Status.eq(status));
                 }
-                Ok(with_applicant(query)
+                let rows = with_applicant(query)
                     .order_by_asc(application::Column::SubmittedAt)
                     .order_by_asc(application::Column::Id)
                     .all(db)
-                    .await?)
+                    .await?;
+                let forms: HashMap<Uuid, Form> = audit_event::Entity::find()
+                    .filter(
+                        audit_event::Column::Id
+                            .is_in(rows.iter().filter_map(|(model, _)| model.submitted_audit_id)),
+                    )
+                    .select_only()
+                    .column(audit_event::Column::Id)
+                    .column(audit_event::Column::AfterData)
+                    .into_tuple::<(Uuid, Option<Value>)>()
+                    .all(db)
+                    .await?
+                    .into_iter()
+                    .map(|(id, after_data)| Ok((id, submitted_form(id, after_data)?)))
+                    .collect::<Result<_, ApiError>>()?;
+                Ok((rows, forms))
             })
         })
         .await?;
@@ -149,9 +167,18 @@ async fn export_applications(
             .status
             .map(|status| status.to_value())
             .unwrap_or_default();
+        let form = model
+            .submitted_audit_id
+            .and_then(|id| forms.get(&id))
+            .ok_or_else(|| {
+                ApiError::Internal(anyhow::anyhow!(
+                    "application {} has no submitted form",
+                    model.id
+                ))
+            })?;
         let answers: Vec<String> = columns
             .iter()
-            .map(|column| answer_text(column, model.data.get(&column.id)))
+            .map(|column| answer_text(submitted_field(form, column), model.data.get(&column.id)))
             .collect();
         let row = [
             applicant.display_name.as_str(),
@@ -194,6 +221,14 @@ fn push_row<'a>(csv: &mut String, cells: impl Iterator<Item = &'a str>) {
     csv.push_str("\r\n");
 }
 
+/// The question as the applicant answered it, so later edits to option labels don't change the export. A question added after submission has no answer, so its current definition is used.
+fn submitted_field<'a>(form: &'a Form, column: &'a Field) -> &'a Field {
+    form.fields()
+        .map(|(_, field)| field)
+        .find(|field| field.id == column.id)
+        .unwrap_or(column)
+}
+
 /// An answer as spreadsheet text, with choice `id`s shown as their labels.
 fn answer_text(field: &Field, answer: Option<&Value>) -> String {
     let label = |id: &str| {
@@ -206,7 +241,11 @@ fn answer_text(field: &Field, answer: Option<&Value>) -> String {
     };
     match answer {
         None | Some(Value::Null) => String::new(),
-        Some(Value::String(text)) if field.kind == FieldType::SingleChoice => label(text),
+        Some(Value::String(text))
+            if matches!(field.kind, FieldType::SingleChoice | FieldType::Dropdown) =>
+        {
+            label(text)
+        }
         Some(Value::String(text)) => text.clone(),
         Some(Value::Bool(checked)) => if *checked { "Yes" } else { "No" }.into(),
         Some(Value::Array(choices)) => choices
@@ -223,8 +262,8 @@ fn answer_text(field: &Field, answer: Option<&Value>) -> String {
 mod tests {
     use serde_json::json;
 
-    use super::{answer_text, push_row};
-    use crate::forms::Field;
+    use super::{answer_text, push_row, submitted_field};
+    use crate::forms::{Field, Form};
 
     #[test]
     fn cells_are_quoted_and_formulas_are_neutralized() {
@@ -253,5 +292,26 @@ mod tests {
         assert_eq!(answer_text(&field, None), "");
         assert_eq!(answer_text(&field, Some(&json!(true))), "Yes");
         assert_eq!(answer_text(&field, Some(&json!(3.5))), "3.5");
+    }
+
+    #[test]
+    fn answers_keep_the_submitted_option_label() {
+        let choice = |label: &str| {
+            json!({"id": "size", "label": "Size", "type": "dropdown", "required": false,
+                "options": [{"id": "l", "label": label}]})
+        };
+        let current: Field = serde_json::from_value(choice("Extra large")).unwrap();
+        let submitted: Form = serde_json::from_value(
+            json!({"sections": [{"title": "About you", "rows": [[choice("Large")]]}]}),
+        )
+        .unwrap();
+        let empty: Form = serde_json::from_value(json!({})).unwrap();
+
+        let answer = json!("l");
+        assert_eq!(
+            answer_text(submitted_field(&submitted, &current), Some(&answer)),
+            "Large"
+        );
+        assert_eq!(answer_text(submitted_field(&empty, &current), None), "");
     }
 }
